@@ -159,7 +159,7 @@ export interface AnalyteConfig {
   strength?: string;
   workingConcUgMl?: number;
   rtMin?: number | null;
-  sst?: { area: number; tailing?: number | null; plates?: number | null; rt?: number | null; height?: number | null; sampleName?: string }[];
+  sst?: { area: number; weightMg?: number | null; tailing?: number | null; plates?: number | null; rt?: number | null; height?: number | null; sampleName?: string }[];
   specificity?: { sampleName: string; rt?: number | null; area?: number | null; height?: number | null; tailing?: number | null; plates?: number | null; isNoPeak?: boolean; statusText?: string }[];
   linearity?: { levelPct: number; concUgMl: number; meanArea?: number; area?: number; areas?: number[]; replicateNo?: number; rt?: number | null; height?: number | null; tailing?: number | null; plates?: number | null; sampleName?: string }[];
   regression?: { slope: number; intercept: number; r: number; r2: number; residualSd?: number | null };
@@ -182,7 +182,7 @@ export interface AmvSource {
                   workingConcUgMl: number };
   analyteRtMin: number | null;       // Specificity table, standard solution row (null when unprinted in AMV report)
   analytes?:    AnalyteConfig[];     // Multi-content / multi-API AMV support (2, 3, or more peaks per chromatogram)
-  sst:          { area: number; tailing?: number | null; plates?: number | null; rt?: number | null; height?: number | null; sampleName?: string }[];
+  sst:          { area: number; weightMg?: number | null; tailing?: number | null; plates?: number | null; rt?: number | null; height?: number | null; sampleName?: string }[];
   linearity:    { levelPct: number; concUgMl: number; meanArea?: number; area?: number; areas?: number[]; replicateNo?: number; rt?: number | null; height?: number | null; tailing?: number | null; plates?: number | null; sampleName?: string }[];
   range?:       { levelPpm?: number; levelPct?: number; concUgMl?: number; setNo?: number; replicateNo?: number; sampleId?: string; sampleName?: string; area?: number | null; areas?: number[]; rt?: number | null; height?: number | null; tailing?: number | null; plates?: number | null }[];
   regression:   { slope: number; intercept: number; r: number; r2: number; residualSd?: number | null };

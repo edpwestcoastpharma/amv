@@ -54,13 +54,14 @@ export const SummaryCompoundPage: React.FC<SummaryCompoundPageProps> = ({
     return Math.max(10, niceFraction * Math.pow(10, exponent));
   }, [displayInjections]);
 
-  const effectiveRunTime = Math.max(12, runTimeMin || 12);
+  const hasMultiPeak = displayInjections.some((i) => (i.peaks?.length || 0) > 1);
+  const effectiveRunTime = hasMultiPeak ? Math.max(12, runTimeMin || 12) : runTimeMin || 15;
 
   return (
     <div
       data-page-type="summary-compound-page"
       data-group-id={group.id}
-      className={`report-page w-full max-w-[210mm] min-h-[296mm] mx-auto p-[10mm_14mm_16mm_14mm] bg-white text-black shadow-md border border-slate-300 relative select-none font-serif ${
+      className={`report-page w-full max-w-[210mm] min-h-[296mm] mx-auto p-[10mm_14mm_12mm_14mm] bg-white text-black shadow-md border border-slate-300 relative select-none font-serif ${
         scannedLook ? "scanned-paper" : ""
       }`}
       style={{
@@ -111,12 +112,6 @@ export const SummaryCompoundPage: React.FC<SummaryCompoundPageProps> = ({
         ))}
       </div>
 
-      {/* Page Footer */}
-      <div className="absolute bottom-[8mm] left-[14mm] right-[14mm] flex justify-start items-center border-t border-black pt-1.5">
-        <span className="text-[7.5px] font-mono text-slate-500 tracking-wider">
-          DRAFT, not instrument raw data
-        </span>
-      </div>
     </div>
   );
 };

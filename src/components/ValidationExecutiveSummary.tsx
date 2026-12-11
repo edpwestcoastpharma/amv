@@ -188,11 +188,9 @@ export const ValidationExecutiveSummary: React.FC<ValidationExecutiveSummaryProp
   const nextSr = () => String(srCounter++).padStart(2, "0");
 
   if (sysSuitGroup && sstValid.length > 0) {
-    const parts: string[] = [
-      `n=${sstValid.length}`,
-      `RT: ${fmt(sstRtStats.avg, 3)} min`,
-      `Area %RSD: ${fmt(sstAreaStats.rsd, 2)}%`,
-    ];
+    const parts: string[] = [`n=${sstValid.length}`];
+    if (sstRtStats.avg !== null) parts.push(`RT: ${fmt(sstRtStats.avg, 3)} min`);
+    parts.push(`Area %RSD: ${fmt(sstAreaStats.rsd, 2)}%`);
     if (sstTfStats.avg !== null) parts.push(`Tailing: ${fmt(sstTfStats.avg, 3)}`);
     if (sstPlStats.avg !== null) parts.push(`Plates: ${fmt(sstPlStats.avg, 0)}`);
     matrixRows.push({

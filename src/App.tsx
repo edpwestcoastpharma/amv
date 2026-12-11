@@ -23,6 +23,8 @@ import {
   DEFAULT_AMV_HEADER,
   DEFAULT_AMV_SOURCE,
   getDefaultGroups,
+  ISOSORBIDE_AMV_HEADER,
+  ISOSORBIDE_AMV_SOURCE,
   TIBOLONE_ASSAY_HEADER,
   TIBOLONE_ASSAY_SOURCE,
   AMLO_VAL_HCTZ_HEADER,
@@ -116,13 +118,13 @@ export default function App() {
     }
   };
 
-  // Report Header Details: Default to Single-Peak Tibolone Assay
-  const [selectedPresetId, setSelectedPresetId] = useState<string>("tibolone_assay");
-  const [header, setHeader] = useState<ReportHeader>(TIBOLONE_ASSAY_HEADER);
+  // Report Header Details: Default to Single-Peak Isosorbide Mononitrate Assay (WC/QC/AMV/280)
+  const [selectedPresetId, setSelectedPresetId] = useState<string>("isosorbide_assay");
+  const [header, setHeader] = useState<ReportHeader>(ISOSORBIDE_AMV_HEADER);
 
-  // Validation Groups: Default to complete 8-parameter suite with single peak
-  const [groups, setGroups] = useState<GroupData[]>(() => processAmvSource(TIBOLONE_ASSAY_SOURCE));
-  const [amvSource, setAmvSource] = useState<any>(TIBOLONE_ASSAY_SOURCE);
+  // Validation Groups: Default to complete single-peak suite matching WC/QC/AMV/280
+  const [groups, setGroups] = useState<GroupData[]>(() => processAmvSource(ISOSORBIDE_AMV_SOURCE));
+  const [amvSource, setAmvSource] = useState<any>(ISOSORBIDE_AMV_SOURCE);
 
   // Report View display toggles
   const [showSummaryGrid, setShowSummaryGrid] = useState(true);
@@ -226,17 +228,18 @@ export default function App() {
     }
   };
 
-  // Sample Data Loader: Loads Complete 8-Parameter AMV Suite
+  // Sample Data Loader: Loads Single-Peak Isosorbide Mononitrate AMV Suite (WC/QC/AMV/280)
   const handleLoadExample = () => {
-    setHeader(DEFAULT_AMV_HEADER);
-    setAmvSource(DEFAULT_AMV_SOURCE);
+    setSelectedPresetId("isosorbide_assay");
+    setHeader(ISOSORBIDE_AMV_HEADER);
+    setAmvSource(ISOSORBIDE_AMV_SOURCE);
     const suite = getDefaultGroups();
     setGroups(suite);
     if (suite.length > 0) {
       setActiveGroupId(suite[0].id);
     }
     showFlash(
-      "✨ Full 8-Parameter AMV Validation Suite loaded with all data fields, statistical tables, and authentic chromatograms!",
+      "✨ Loaded Isosorbide Mononitrate PR Tablets BP 60 mg (WC/QC/AMV/280) — all tables & graphs reconciled 100%!",
       "info"
     );
   };

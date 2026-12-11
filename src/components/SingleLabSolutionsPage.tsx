@@ -102,7 +102,7 @@ export const SingleLabSolutionsPage: React.FC<SingleLabSolutionsPageProps> = ({
     <div
       data-page-type="single-chrom-report"
       data-injection-id={inj.id}
-      className={`report-page w-full max-w-[210mm] min-h-[296mm] mx-auto p-[10mm_12mm_16mm_12mm] bg-white text-black shadow-md border border-slate-300 relative select-none font-serif ${
+      className={`report-page w-full max-w-[210mm] min-h-[296mm] mx-auto p-[10mm_12mm_12mm_12mm] bg-white text-black shadow-md border border-slate-300 relative select-none font-serif ${
         scannedLook ? "scanned-paper" : ""
       }`}
       style={{
@@ -178,10 +178,11 @@ export const SingleLabSolutionsPage: React.FC<SingleLabSolutionsPageProps> = ({
             Peak Table
           </div>
 
-          <div className="text-[11px] font-bold text-black mb-1.5 flex justify-between items-center px-1">
-            <span>&lt;&lt; Detector A &gt;&gt;</span>
-            {detectorName ? <span className="font-normal text-[10.5px]">{detectorName}</span> : null}
-          </div>
+          {detectorName ? (
+            <div className="text-[10.5px] text-black mb-1.5 text-right px-1">
+              {detectorName}
+            </div>
+          ) : null}
 
           <table className="ls-table w-full table-fixed border-collapse text-[9.5px] bg-white text-black font-sans">
             <colgroup>
@@ -262,7 +263,7 @@ export const SingleLabSolutionsPage: React.FC<SingleLabSolutionsPageProps> = ({
                     <td className="text-right px-1 py-1">{inj.plates ?? "--"}</td>
                     <td className="text-right px-1 py-1">{inj.tailing !== null && inj.tailing !== undefined ? inj.tailing.toFixed(3) : "--"}</td>
                     <td className="text-center px-1 py-1">--</td>
-                    <td className="text-center px-1 py-1">1.000</td>
+                    <td className="text-center px-1 py-1">{inj.rt && inj.rt > 0 ? "1.000" : "--"}</td>
                     <td className="text-left px-1.5 py-1 font-sans break-words">{compoundName}</td>
                   </tr>
                 </>
@@ -317,12 +318,6 @@ export const SingleLabSolutionsPage: React.FC<SingleLabSolutionsPageProps> = ({
         </div>
       </div>
 
-      {/* Page Footer */}
-      <div className="absolute bottom-[8mm] left-[15mm] right-[15mm] flex justify-start items-center border-t border-black pt-1.5">
-        <span className="text-[7.5px] font-mono text-slate-500 tracking-wider">
-          DRAFT, not instrument raw data
-        </span>
-      </div>
     </div>
   );
 };

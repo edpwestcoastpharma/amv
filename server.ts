@@ -125,7 +125,7 @@ const JSON_SCHEMA_SPEC = `Return ONLY a single valid JSON object (no markdown, n
       "strength"?: string,
       "workingConcUgMl"?: number,
       "rtMin": number | null,
-      "sst"?: [{ "sampleName"?: string, "area": number, "tailing"?: number|null, "plates"?: number|null, "rt"?: number|null, "height"?: number|null }],
+      "sst"?: [{ "sampleName"?: string, "weightMg"?: number|null, "area": number, "tailing"?: number|null, "plates"?: number|null, "rt"?: number|null, "height"?: number|null }],
       "specificity"?: [{ "sampleName": string, "rt"?: number|null, "area"?: number|null, "height"?: number|null, "tailing"?: number|null, "plates"?: number|null, "isNoPeak"?: boolean, "statusText"?: string }],
       "linearity"?: [{ "levelPct": number, "concUgMl": number, "meanArea"?: number, "area"?: number, "areas"?: number[], "replicateNo"?: number, "rt"?: number|null, "sampleName"?: string }],
       "regression"?: { "slope": number, "intercept": number, "r": number, "r2": number, "residualSd"?: number|null },
@@ -140,7 +140,7 @@ const JSON_SCHEMA_SPEC = `Return ONLY a single valid JSON object (no markdown, n
       "loq"?: { "method"?: string|null, "slope"?: number|null, "sdResponse"?: number|null, "concUgMl": number, "pctOfWorkingConc"?: number|null, "snRatio"?: number|null, "area"?: number|null, "recoveryPct"?: number|null, "precisionRsdPct"?: number|null, "height"?: number|null, "rt"?: number|null, "injections"?: [{ "area": number, "recoveryPct"?: number|null, "height"?: number|null, "rt"?: number|null }] }
     }
   ],
-  "sst": [{ "sampleName"?: string, "area": number, "tailing"?: number|null, "plates"?: number|null, "rt"?: number|null, "height"?: number|null }],
+  "sst": [{ "sampleName"?: string, "weightMg"?: number|null, "area": number, "tailing"?: number|null, "plates"?: number|null, "rt"?: number|null, "height"?: number|null }],
   "hasSpecificity": boolean,
   "specificityInjections"?: [{ "sampleName": string, "rt"?: number|null, "area"?: number|null, "height"?: number|null, "tailing"?: number|null, "plates"?: number|null, "isNoPeak"?: boolean, "statusText"?: string, "peaks"?: [{ "compoundName": string, "rt": number|null, "area": number, "height"?: number|null, "tailing"?: number|null, "plates"?: number|null }] }],
   "linearity": [{ "levelPct": number, "concUgMl": number, "meanArea"?: number, "area"?: number, "areas"?: number[], "replicateNo"?: number, "rt"?: number|null, "sampleName"?: string }],
@@ -193,16 +193,16 @@ CRITICAL RULES:
 1. PRINCIPLE 0 — EXTRACT EVERY SINGLE ROW VERBATIM:
    * headerInfo: company name, reportNo, batchNo, reportDate, analyst, testParameter. If a field is NOT printed, set it to "" or null (never carry over anything).
    * Retention Time (rtMin, analyteRtMin, row.rt): Extract ONLY if numeric retention times are actually printed in the report! If RT is NOT printed in the report, set rtMin: null, analyteRtMin: null, rt: null — NEVER guess 5.0, 7.0, or 9.0!
-   * System Suitability (sst): extract all 5-6 injection rows (e.g. Std-01..06) with exact printed Area, RT (or null), and ONLY extract numeric Tailing / Plates / Height if actually measured and printed in the SST table. If the report only writes acceptance limits (e.g. "NMT 2.0", "NLT 800"), set tailing = null and plates = null!
+   * System Suitability (sst): extract all 5-6 injection rows (e.g. Std-01..06) with exact printed Area, Working Standard Weight in mg (weightMg, if printed), RT (or null), and ONLY extract numeric Tailing / Plates / Height if actually measured and printed in the SST table. If the report only writes acceptance limits (e.g. "NMT 2.0", "NLT 800"), set tailing = null and plates = null!
    * Specificity (specificityInjections & per-analyte specificity): extract Blank and ALL Placebo replicates (e.g. Blank, Placebo-1, Placebo-2, Placebo-3) plus Standard & Sample rows for EVERY compound. Mark Blank/Placebo as isNoPeak: true, area: 0, statusText: "Not detected at analyte RT".
    * Linearity: if each level has 3 replicate injections (e.g. 5 levels x 3 = 15 injections), extract ALL individual areas in \`areas: [a1, a2, a3]\` plus \`meanArea\`, \`concUgMl\`, \`levelPct\`. Also extract \`regression\`: \`slope\`, \`intercept\`, \`r\`, \`r2\`, and \`residualSd\`.
    * Range: extract EVERY set AND EVERY replicate injection at EVERY level (e.g. 6 sets x 3 injections = 18 at lower level + 6 sets x 3 = 18 at upper level = 36 rows per analyte!). You may emit all 36 individual rows OR 12 sets each with \`areas: [a1, a2, a3]\`, \`setNo\`, \`levelPct\`, \`concUgMl\`. NEVER omit sets, NEVER repeat the same area across injections, and ALWAYS use THAT analyte's own \`concUgMl\` (e.g. 16/24 vs 256/384 vs 20/30)!
    * Accuracy / Recovery: extract ALL levels (e.g. 80%, 100%, 120% or 50%, 100%, 150%) x ALL replicates (9 rows per analyte) with exact \`levelPct\`, \`addedMg\` (spiked mg), \`recoveredMg\`, \`recoveryPct\`, and exact \`area\`. NEVER stop after the first level!
    * Method Precision: extract all 6 preparations with exact \`sampleName\`, \`weightMg\` (2 decimals if printed), \`assayPct\` (Content % of LA), and exact \`area\`.
    * Intermediate Precision: extract BOTH Analyst-1 (\`analyst1Prec\`, 6 preparations) AND Analyst-2 (\`intermPrec\`, 6 preparations) with exact \`weightMg\`, \`assayPct\`, and exact \`area\`.
-   * Robustness: extract every condition, %RSD, n, tailing/plates (if numerically printed), meanArea, and individual \`injections\` if listed.
-   * Solution Stability: extract all time points (stdArea, splArea, diffPct, RT).
-   * LOD & LOQ: for EVERY analyte, extract \`lod\` (\`method\`: "Slope/SD" or "S/N", \`slope\`, \`sdResponse\`, \`concUgMl\`, \`pctOfWorkingConc\`, \`snRatio\`, \`area\`) and \`loq\` (\`method\`, \`slope\`, \`sdResponse\`, \`concUgMl\`, \`pctOfWorkingConc\`, \`snRatio\`, \`area\`, \`recoveryPct\`, \`precisionRsdPct\`, and all 6 LOQ replicate \`injections: [{ area, recoveryPct }]\`). If LOD is calculated purely by Slope/SD without an injected peak area, set \`lod.area = null\`.
+   * Robustness: extract every condition, %RSD, n, tailing/plates (if numerically printed), meanArea, and individual \`injections\` if listed (or [] if Robustness is absent).
+   * Solution Stability: extract all time points (stdArea, splArea, diffPct, RT) (or [] if Stability is absent).
+   * LOD & LOQ: ONLY if present in the report, extract \`lod\` (\`method\`: "Slope/SD" or "S/N", \`slope\`, \`sdResponse\`, \`concUgMl\`, \`pctOfWorkingConc\`, \`snRatio\`, \`area\`) and \`loq\` (\`method\`, \`slope\`, \`sdResponse\`, \`concUgMl\`, \`pctOfWorkingConc\`, \`snRatio\`, \`area\`, \`recoveryPct\`, \`precisionRsdPct\`, and all 6 LOQ replicate \`injections: [{ area, recoveryPct }]\`). If LOD is calculated purely by Slope/SD without an injected peak area, set \`lod.area = null\`. If LOD/LOQ are NOT in the report, set them to null.
 
 2. MULTI-CONTENT / MULTI-API AMV REPORTS (2, 3, or more active APIs):
    * Always populate \`analytes\` with FULL compound names (e.g. "Amlodipine", "Valsartan", "Hydrochlorothiazide" — NEVER truncate names).

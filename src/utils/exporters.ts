@@ -37,7 +37,7 @@ export function exportCSV(group: GroupData) {
   });
 
   const statsInjections = group.injections.filter(
-    (i) => i.area !== null && i.area !== undefined && Number(i.area) > 0 && i.rt !== null && i.rt !== undefined && Number(i.rt) > 0 && !i.isNoPeak
+    (i) => i.area !== null && i.area !== undefined && Number(i.area) > 0 && !i.isNoPeak
   );
   const rtS = stats(statsInjections.map((i) => i.rt));
   const arS = stats(statsInjections.map((i) => i.area));
@@ -243,7 +243,7 @@ export function exportExcel(groups: GroupData[], header: ReportHeader) {
             pk.plates ?? null,
             pk.areaPct ?? inj.areaPct,
             pk.resolution || "--",
-            pk.rrt || "1.000",
+            pk.rrt || (pk.rt && pk.rt > 0 ? "1.000" : "--"),
           ]);
         });
       } else {
@@ -263,7 +263,7 @@ export function exportExcel(groups: GroupData[], header: ReportHeader) {
     });
 
     const statsInjections = g.injections.filter(
-      (i) => i.area !== null && i.area !== undefined && Number(i.area) > 0 && i.rt !== null && i.rt !== undefined && Number(i.rt) > 0 && !i.isNoPeak
+      (i) => i.area !== null && i.area !== undefined && Number(i.area) > 0 && !i.isNoPeak
     );
     const rtS = stats(statsInjections.map((i) => i.rt));
     const arS = stats(statsInjections.map((i) => i.area));

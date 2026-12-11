@@ -42,7 +42,7 @@ export const Header: React.FC<HeaderProps> = ({
   onDirectPdfDownload,
   isGeneratingPdf,
   totalInjections,
-  selectedPresetId = "tibolone_assay",
+  selectedPresetId = "isosorbide_assay",
   onSelectPreset,
 }) => {
   return (
@@ -116,6 +116,9 @@ export const Header: React.FC<HeaderProps> = ({
               className="bg-transparent text-slate-200 text-xs py-1 focus:outline-none font-medium cursor-pointer"
               title="Select loaded AMV method & dataset"
             >
+              <option value="isosorbide_assay" className="bg-slate-900 text-white">
+                💊 Isosorbide Mononitrate BP 60 mg — WC/QC/AMV/280 (1 Peak)
+              </option>
               <option value="tibolone_assay" className="bg-slate-900 text-white">
                 💊 Tibolone Tablets BP 2.5 mg — Assay &amp; CU HPLC
               </option>

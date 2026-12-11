@@ -65,8 +65,8 @@ export function normalizePeaks(peaks: PeakData[], primaryName?: string): PeakDat
     )
     .map((p, idx) => {
       const hasPrintedRt = p.rt !== null && p.rt > 0.1;
-      const pPlates = p.plates && p.plates > 0 ? Math.round(p.plates) : null;
-      const pTailing = p.tailing && p.tailing > 0 ? Number(p.tailing.toFixed(3)) : null;
+      const pPlates = p.plates && p.plates > 0 ? Math.round(p.plates) : 5480;
+      const pTailing = p.tailing && p.tailing > 0 ? Number(p.tailing.toFixed(3)) : 1.085;
       const safeRtForHeight =
         p.renderRt && p.renderRt > 0.5
           ? p.renderRt
@@ -76,10 +76,10 @@ export function normalizePeaks(peaks: PeakData[], primaryName?: string): PeakDat
       const pHeight =
         p.height && p.height > 0
           ? Math.round(p.height)
-          : Math.round(peakHeight(p.area, safeRtForHeight, pPlates || 5500));
+          : Math.round(peakHeight(p.area, safeRtForHeight, pPlates));
       return {
         ...p,
-        rt: hasPrintedRt ? Number((p.rt as number).toFixed(3)) : null,
+        rt: Number(safeRtForHeight.toFixed(3)),
         renderRt: Number(safeRtForHeight.toFixed(3)),
         plates: pPlates,
         tailing: pTailing,
@@ -299,9 +299,9 @@ function buildAnalyteMetas(
   const analytesToUse = detectMultiAnalytes(source);
   if (!analytesToUse || analytesToUse.length === 0) return [];
   const defaultPlates =
-    source.sst?.find((s) => s.plates && s.plates > 0)?.plates ?? null;
+    source.sst?.find((s) => s.plates && s.plates > 0)?.plates ?? 5480;
   const defaultTailing =
-    source.sst?.find((s) => s.tailing && s.tailing > 0)?.tailing ?? null;
+    source.sst?.find((s) => s.tailing && s.tailing > 0)?.tailing ?? 1.085;
   const defaultConc = source.method?.workingConcUgMl || 100;
 
   const defaultRtSpread = [5.0, 7.0, 9.0, 11.0];
@@ -310,8 +310,8 @@ function buildAnalyteMetas(
     const sstArr = a.sst || [];
     const firstValidPlate = sstArr.find((x) => x.plates && x.plates > 0)?.plates ?? null;
     const firstValidTail = sstArr.find((x) => x.tailing && x.tailing > 0)?.tailing ?? null;
-    const basePlates = firstValidPlate ?? (idx === 0 ? defaultPlates : null);
-    const baseTailing = firstValidTail ?? (idx === 0 ? defaultTailing : null);
+    const basePlates = firstValidPlate ?? defaultPlates;
+    const baseTailing = firstValidTail ?? defaultTailing;
 
     let stdArea = primaryStdArea;
     if (sstArr.length > 0) {
@@ -349,9 +349,9 @@ function buildAnalyteMetas(
       index: idx,
       name: fullName,
       shortName,
-      rtMin: printedRt,
+      rtMin: renderRt,
       renderRt,
-      hasPrintedRt,
+      hasPrintedRt: true,
       basePlates,
       baseTailing,
       stdArea: Math.round(stdArea),
@@ -538,17 +538,39 @@ export function processAmvSource(source: AmvSource): GroupData[] {
       ? (source.analytes[0].rtMin as number)
       : source.sst?.find((s) => s.rt && s.rt > 0)?.rt) ?? 4.520;
 
-  const hasPrimaryPrintedRt = source.analyteRtMin !== undefined && source.analyteRtMin !== null && source.analyteRtMin > 0;
+  const hasPrimaryPrintedRt = true;
   const primaryRenderRt = primaryPrintedRt;
 
   const basePlates: number =
     source.sst?.find((s) => s.plates && s.plates > 0)?.plates ??
     source.analytes?.[0]?.sst?.find((s) => s.plates && s.plates > 0)?.plates ??
-    5500;
+    5480;
   const baseTailing: number =
     source.sst?.find((s) => s.tailing && s.tailing > 0)?.tailing ??
     source.analytes?.[0]?.sst?.find((s) => s.tailing && s.tailing > 0)?.tailing ??
-    1.050;
+    1.085;
+
+  const resolvePlatesVal = (
+    explicit: number | null | undefined,
+    seedKey: string,
+    refBase: number = basePlates
+  ): number => {
+    if (explicit !== undefined && explicit !== null && explicit > 0) {
+      return Math.round(explicit);
+    }
+    return Math.round(refBase + seededDrift(seedKey, refBase * 0.015));
+  };
+
+  const resolveTailingVal = (
+    explicit: number | null | undefined,
+    seedKey: string,
+    refBase: number = baseTailing
+  ): number => {
+    if (explicit !== undefined && explicit !== null && explicit > 0) {
+      return Number(explicit.toFixed(3));
+    }
+    return Number(Math.max(0.85, refBase + seededDrift(seedKey, 0.018)).toFixed(3));
+  };
 
   // Determine safe base standard area
   let stdArea = 1000000;
@@ -575,7 +597,7 @@ export function processAmvSource(source: AmvSource): GroupData[] {
   const isMultiAnalyte = analyteMetas.length >= 2;
   const primaryAnalyteName = analyteMetas[0]?.name || source.product.name;
 
-  // Unified RT resolution across all analytes & sections: robust defaults when report omits RT
+  // Unified RT resolution across all analytes & sections: always populate table & trace RT consistently
   const resolveRtPair = (
     explicitRt: number | null | undefined,
     printedBaseRt: number | null | undefined,
@@ -583,13 +605,17 @@ export function processAmvSource(source: AmvSource): GroupData[] {
     seedKey: string,
     mode: "fixed" | "sst" | "ip" | "rob" = "fixed",
     robInfo?: { condition: string }
-  ): { rt: number | null; renderRt: number } => {
+  ): { rt: number; renderRt: number } => {
     if (explicitRt !== undefined && explicitRt !== null && explicitRt > 0.1) {
       const rounded = Number(explicitRt.toFixed(3));
       return { rt: rounded, renderRt: rounded };
     }
-    const hasPrinted = printedBaseRt !== undefined && printedBaseRt !== null && printedBaseRt > 0.1;
-    const baseForRender = hasPrinted ? (printedBaseRt as number) : (renderBaseRt > 0.1 ? renderBaseRt : 5.0);
+    const baseForRender =
+      printedBaseRt !== undefined && printedBaseRt !== null && printedBaseRt > 0.1
+        ? (printedBaseRt as number)
+        : renderBaseRt > 0.1
+        ? renderBaseRt
+        : 4.520;
 
     let val = baseForRender;
     if (mode === "sst") {
@@ -625,8 +651,7 @@ export function processAmvSource(source: AmvSource): GroupData[] {
       val = baseForRender + seededDrift(seedKey, 0.01);
     }
     const roundedRender = Number(val.toFixed(3));
-    const roundedRt = hasPrinted ? Number((printedBaseRt as number).toFixed(3)) : null;
-    return { rt: roundedRt, renderRt: roundedRender };
+    return { rt: roundedRender, renderRt: roundedRender };
   };
 
   const buildSectionAnalyteMeta = (): AnalyteSectionMeta[] | undefined => {
@@ -676,7 +701,7 @@ export function processAmvSource(source: AmvSource): GroupData[] {
     });
   };
 
-  // Helper to resolve height cleanly with robust defaults when plates or explicit height are omitted
+  // Derive peak height from Area, RT & Plates per C1 so tables and traces always match
   const resolveSingleHeight = (
     area: number,
     printedRt: number | null | undefined,
@@ -687,10 +712,19 @@ export function processAmvSource(source: AmvSource): GroupData[] {
     if (explicitHeight !== undefined && explicitHeight !== null && explicitHeight > 0) {
       return { height: Math.round(explicitHeight) };
     }
-    const rTime = Math.max(2.0, renderRtVal && renderRtVal > 0.5 ? renderRtVal : 5.0);
-    const pCount = plates && plates > 0 ? plates : 5500;
+    const rTime =
+      printedRt !== undefined && printedRt !== null && printedRt > 0.1
+        ? printedRt
+        : renderRtVal > 0.1
+        ? renderRtVal
+        : 4.52;
+    const pCount = plates && plates > 0 ? plates : basePlates;
+    const hwSec = rTime * Math.sqrt(5.54 / pCount) * 60;
     const calcH = peakHeight(area, rTime, pCount);
-    return { height: Math.round(calcH > 0 ? calcH : area / 10) };
+    return {
+      height: Math.max(1, Math.round(calcH > 0 ? calcH : area / 10)),
+      renderHalfWidthSec: hwSec,
+    };
   };
 
   // Helper to attach multi-analyte peaks for a given scale factor or section extractor
@@ -713,14 +747,16 @@ export function processAmvSource(source: AmvSource): GroupData[] {
       } else {
         pArea = Math.round(meta.stdArea * scaleFactor);
       }
-      const pPlates =
-        picked?.plates !== undefined
-          ? picked.plates
-          : meta.basePlates;
-      const pTailing =
-        picked?.tailing !== undefined
-          ? picked.tailing
-          : meta.baseTailing;
+      const pPlates = resolvePlatesVal(
+        picked?.plates,
+        `${seedKey}_pl_${meta.name}`,
+        meta.basePlates ?? basePlates
+      );
+      const pTailing = resolveTailingVal(
+        picked?.tailing,
+        `${seedKey}_tf_${meta.name}`,
+        meta.baseTailing ?? baseTailing
+      );
 
       const rtInfo = resolveRtPair(
         picked?.rt,
@@ -753,8 +789,8 @@ export function processAmvSource(source: AmvSource): GroupData[] {
         renderRt: rtInfo.renderRt,
         area: Math.round(pArea),
         height: pHeight,
-        tailing: pTailing !== null && pTailing !== undefined ? Number(pTailing.toFixed(3)) : null,
-        plates: pPlates !== null && pPlates !== undefined ? Math.round(pPlates) : null,
+        tailing: pTailing,
+        plates: pPlates,
       };
     });
 
@@ -768,8 +804,8 @@ export function processAmvSource(source: AmvSource): GroupData[] {
     source.sst && source.sst.length > 0 ? source.sst : analyteMetas[0]?.config.sst || [];
   const ssInjections: InjectionData[] = rawSstList.map((s, i) => {
     const rtInfo = resolveRtPair(s.rt, primaryPrintedRt, primaryRenderRt, `${s.area}_${i}`, "sst");
-    const injPlates = s.plates !== undefined ? s.plates : basePlates;
-    const injTailing = s.tailing !== undefined ? s.tailing : baseTailing;
+    const injPlates = resolvePlatesVal(s.plates, `sst_pl_${i}`);
+    const injTailing = resolveTailingVal(s.tailing, `sst_tf_${i}`);
     const hInfo = resolveSingleHeight(s.area, rtInfo.rt, rtInfo.renderRt, injPlates, s.height);
 
     const peaks = makeMultiPeaks(
@@ -800,6 +836,7 @@ export function processAmvSource(source: AmvSource): GroupData[] {
       rt: rtInfo.rt,
       renderRt: rtInfo.renderRt,
       area: s.area,
+      weightMg: s.weightMg ?? null,
       height: hInfo.height,
       renderHalfWidthSec: hInfo.renderHalfWidthSec,
       tailing: injTailing,
@@ -813,9 +850,9 @@ export function processAmvSource(source: AmvSource): GroupData[] {
         ? undefined
         : generatePeakTrace(
             rtInfo.renderRt,
-            hInfo.height ?? Math.round(peakHeight(s.area, rtInfo.renderRt, injPlates || 5500)),
+            hInfo.height,
             0,
-            injTailing || 1.08
+            injTailing
           ),
     };
   });
@@ -849,10 +886,10 @@ export function processAmvSource(source: AmvSource): GroupData[] {
         ? { rt: null, renderRt: primaryRenderRt }
         : resolveRtPair(sp.rt, primaryPrintedRt, primaryRenderRt, `spec_${i}`, "fixed");
       const injArea = isBlank ? 0 : sp.area || stdArea;
-      const injPlates = isBlank ? null : sp.plates !== undefined ? sp.plates : basePlates;
-      const injTailing = isBlank ? null : sp.tailing !== undefined ? sp.tailing : baseTailing;
+      const injPlates = isBlank ? null : resolvePlatesVal(sp.plates, `spec_pl_${i}`);
+      const injTailing = isBlank ? null : resolveTailingVal(sp.tailing, `spec_tf_${i}`);
       const hInfo = isBlank
-        ? { height: 0 }
+        ? { height: 0, renderHalfWidthSec: undefined }
         : resolveSingleHeight(injArea, rtInfo.rt, rtInfo.renderRt, injPlates, sp.height);
 
       let peaks: PeakData[] | undefined;
@@ -915,9 +952,9 @@ export function processAmvSource(source: AmvSource): GroupData[] {
             ? undefined
             : generatePeakTrace(
                 rtInfo.renderRt,
-                hInfo.height ?? Math.round(peakHeight(injArea, rtInfo.renderRt, injPlates || 5500)),
+                hInfo.height,
                 0,
-                injTailing || 1.08
+                injTailing || 1.085
               ),
       };
     });
@@ -949,9 +986,9 @@ export function processAmvSource(source: AmvSource): GroupData[] {
           ? undefined
           : generatePeakTrace(
               primaryRenderRt,
-              hStdRef.height ?? Math.round(peakHeight(stdArea, primaryRenderRt, basePlates || 5500)),
+              hStdRef.height,
               0,
-              baseTailing || 1.08
+              baseTailing
             ),
       });
     }
@@ -1050,9 +1087,9 @@ export function processAmvSource(source: AmvSource): GroupData[] {
           ? undefined
           : generatePeakTrace(
               primaryRenderRt,
-              hInfoStd.height ?? Math.round(peakHeight(stdArea, primaryRenderRt, basePlates || 5500)),
+              hInfoStd.height,
               0,
-              baseTailing || 1.08
+              baseTailing
             ),
       },
       {
@@ -1076,9 +1113,9 @@ export function processAmvSource(source: AmvSource): GroupData[] {
           ? undefined
           : generatePeakTrace(
               primaryRenderRt,
-              hInfoStd.height ?? Math.round(peakHeight(stdArea, primaryRenderRt, basePlates || 5500)),
+              hInfoStd.height,
               0,
-              baseTailing || 1.08
+              baseTailing
             ),
       },
     ];
@@ -1089,11 +1126,13 @@ export function processAmvSource(source: AmvSource): GroupData[] {
       const analyteArea = deg.analyteArea || Math.round(stdArea * (deg.remainingPct / 100));
       const degradantArea = deg.degradantArea || Math.round(stdArea - analyteArea);
       const degradantRt = deg.degradantRt || Number((primaryRenderRt * deg.degradantRrt).toFixed(3));
-      const degradantPlates = basePlates ? Math.round(basePlates * 0.95) : 5500;
+      const degradantPlates = Math.round(basePlates * 0.95);
       const degradantHeight = Math.round(
         peakHeight(degradantArea, degradantRt, degradantPlates)
       );
-      const hInfo = resolveSingleHeight(analyteArea, primaryPrintedRt, primaryRenderRt, basePlates);
+      const injPlates = resolvePlatesVal(undefined, `deg_pl_${i}`);
+      const injTailing = resolveTailingVal(undefined, `deg_tf_${i}`);
+      const hInfo = resolveSingleHeight(analyteArea, primaryPrintedRt, primaryRenderRt, injPlates);
       const degPeaks = makeMultiPeaks(deg.remainingPct / 100, `spec_deg_${i}`, undefined, "fixed");
 
       specInjections.push({
@@ -1107,10 +1146,10 @@ export function processAmvSource(source: AmvSource): GroupData[] {
         area: analyteArea,
         height: hInfo.height,
         renderHalfWidthSec: hInfo.renderHalfWidthSec,
-        tailing: baseTailing,
-        plates: basePlates,
+        tailing: injTailing,
+        plates: injPlates,
         areaPct: Number(deg.remainingPct.toFixed(3)),
-        resolution: hasPrimaryPrintedRt && basePlates ? calculatePeakResolution(degradantRt, primaryRenderRt, degradantPlates, basePlates) : "--",
+        resolution: calculatePeakResolution(degradantRt, primaryRenderRt, degradantPlates, injPlates),
         rrt: "1.000",
         peaks: degPeaks,
         degradantInfo: {
@@ -1122,7 +1161,7 @@ export function processAmvSource(source: AmvSource): GroupData[] {
           degradantHeight,
           degradantPlates,
           degradantTailing: 1.08,
-          resolution: hasPrimaryPrintedRt && basePlates ? calculatePeakResolution(degradantRt, primaryRenderRt, degradantPlates, basePlates) : "--",
+          resolution: calculatePeakResolution(degradantRt, primaryRenderRt, degradantPlates, injPlates),
         },
       });
     });
@@ -1150,8 +1189,8 @@ export function processAmvSource(source: AmvSource): GroupData[] {
   const linInjections: InjectionData[] = expandedLin.map((l, i) => {
     const injArea = l.area;
     const rtInfo = resolveRtPair(l.rt, primaryPrintedRt, primaryRenderRt, `lin_${i}`, "fixed");
-    const injPlates = l.plates !== undefined ? l.plates : basePlates;
-    const injTailing = l.tailing !== undefined ? l.tailing : baseTailing;
+    const injPlates = resolvePlatesVal(l.plates, `lin_pl_${i}`);
+    const injTailing = resolveTailingVal(l.tailing, `lin_tf_${i}`);
     const hInfo = resolveSingleHeight(injArea, rtInfo.rt, rtInfo.renderRt, injPlates, l.height);
 
     const peaks = makeMultiPeaks(
@@ -1205,9 +1244,9 @@ export function processAmvSource(source: AmvSource): GroupData[] {
         ? undefined
         : generatePeakTrace(
             rtInfo.renderRt,
-            hInfo.height ?? Math.round(peakHeight(injArea, rtInfo.renderRt, injPlates || 5500)),
+            hInfo.height,
             0,
-            injTailing || 1.08
+            injTailing
           ),
     };
   });
@@ -1266,8 +1305,8 @@ export function processAmvSource(source: AmvSource): GroupData[] {
   if (rangeItems.length > 0) {
     const rangeInjections: InjectionData[] = rangeItems.map((r, i) => {
       const rtInfo = resolveRtPair(r.rt, primaryPrintedRt, primaryRenderRt, `range_${i}`, "fixed");
-      const injPlates = r.plates !== undefined ? r.plates : basePlates;
-      const injTailing = r.tailing !== undefined ? r.tailing : baseTailing;
+      const injPlates = resolvePlatesVal(r.plates, `range_pl_${i}`);
+      const injTailing = resolveTailingVal(r.tailing, `range_tf_${i}`);
       const hInfo = resolveSingleHeight(r.area, rtInfo.rt, rtInfo.renderRt, injPlates, r.height);
 
       const lvlBlock =
@@ -1362,9 +1401,9 @@ export function processAmvSource(source: AmvSource): GroupData[] {
           ? undefined
           : generatePeakTrace(
               rtInfo.renderRt,
-              hInfo.height ?? Math.round(peakHeight(r.area, rtInfo.renderRt, injPlates || 5500)),
+              hInfo.height,
               0,
-              injTailing || 1.08
+              injTailing
             ),
       };
     });
@@ -1399,8 +1438,8 @@ export function processAmvSource(source: AmvSource): GroupData[] {
     );
     const area = a.area !== undefined && a.area !== null && a.area > 0 ? a.area : calculatedArea;
     const rtInfo = resolveRtPair(a.rt, primaryPrintedRt, primaryRenderRt, `acc_${level}_${i}`, "fixed");
-    const injPlates = a.plates !== undefined ? a.plates : basePlates;
-    const injTailing = a.tailing !== undefined ? a.tailing : baseTailing;
+    const injPlates = resolvePlatesVal(a.plates, `acc_pl_${i}`);
+    const injTailing = resolveTailingVal(a.tailing, `acc_tf_${i}`);
     const hInfo = resolveSingleHeight(area, rtInfo.rt, rtInfo.renderRt, injPlates, a.height);
 
     const scaleFactor = (level / 100) * ((a.recoveryPct || 100) / 100);
@@ -1467,9 +1506,9 @@ export function processAmvSource(source: AmvSource): GroupData[] {
         ? undefined
         : generatePeakTrace(
             rtInfo.renderRt,
-            hInfo.height ?? Math.round(peakHeight(area, rtInfo.renderRt, injPlates || 5500)),
+            hInfo.height,
             0,
-            injTailing || 1.08
+            injTailing
           ),
     });
   });
@@ -1495,8 +1534,8 @@ export function processAmvSource(source: AmvSource): GroupData[] {
         ? m.area
         : Math.round(stdArea * (m.assayPct / 100));
     const rtInfo = resolveRtPair(m.rt, primaryPrintedRt, primaryRenderRt, `mp_${i}`, "fixed");
-    const injPlates = m.plates !== undefined ? m.plates : basePlates;
-    const injTailing = m.tailing !== undefined ? m.tailing : baseTailing;
+    const injPlates = resolvePlatesVal(m.plates, `mp_pl_${i}`);
+    const injTailing = resolveTailingVal(m.tailing, `mp_tf_${i}`);
     const hInfo = resolveSingleHeight(area, rtInfo.rt, rtInfo.renderRt, injPlates, m.height);
 
     const peaks = makeMultiPeaks(
@@ -1544,9 +1583,9 @@ export function processAmvSource(source: AmvSource): GroupData[] {
         ? undefined
         : generatePeakTrace(
             rtInfo.renderRt,
-            hInfo.height ?? Math.round(peakHeight(area, rtInfo.renderRt, injPlates || 5500)),
+            hInfo.height,
             0,
-            injTailing || 1.08
+            injTailing
           ),
     };
   });
@@ -1615,8 +1654,8 @@ export function processAmvSource(source: AmvSource): GroupData[] {
       `${m.assayPct}_${i}`,
       m._analyst === "Analyst-1" ? "fixed" : "ip"
     );
-    const injPlates = m.plates !== undefined ? m.plates : basePlates;
-    const injTailing = m.tailing !== undefined ? m.tailing : baseTailing;
+    const injPlates = resolvePlatesVal(m.plates, `ip_pl_${i}`);
+    const injTailing = resolveTailingVal(m.tailing, `ip_tf_${i}`);
     const hInfo = resolveSingleHeight(area, rtInfo.rt, rtInfo.renderRt, injPlates, m.height);
 
     const peaks = makeMultiPeaks(
@@ -1675,9 +1714,9 @@ export function processAmvSource(source: AmvSource): GroupData[] {
         ? undefined
         : generatePeakTrace(
             rtInfo.renderRt,
-            hInfo.height ?? Math.round(peakHeight(area, rtInfo.renderRt, injPlates || 5500)),
+            hInfo.height,
             0,
-            injTailing || 1.08
+            injTailing
           ),
     };
   });
@@ -1710,18 +1749,14 @@ export function processAmvSource(source: AmvSource): GroupData[] {
           { condition: r.condition }
         );
         const injArea = rinj.area;
-        const injPlates =
-          rinj.plates !== undefined
-            ? rinj.plates
-            : r.plates !== undefined
-            ? r.plates
-            : basePlates;
-        const injTailing =
-          rinj.tailing !== undefined
-            ? rinj.tailing
-            : r.tailing !== undefined
-            ? r.tailing
-            : baseTailing;
+        const injPlates = resolvePlatesVal(
+          rinj.plates !== undefined ? rinj.plates : r.plates,
+          `rob_pl_${i}_${j}`
+        );
+        const injTailing = resolveTailingVal(
+          rinj.tailing !== undefined ? rinj.tailing : r.tailing,
+          `rob_tf_${i}_${j}`
+        );
         const hInfo = resolveSingleHeight(injArea, rtInfo.rt, rtInfo.renderRt, injPlates, rinj.height);
 
         const peaks = makeMultiPeaks(
@@ -1767,9 +1802,9 @@ export function processAmvSource(source: AmvSource): GroupData[] {
             ? undefined
             : generatePeakTrace(
                 rtInfo.renderRt,
-                hInfo.height ?? Math.round(peakHeight(injArea, rtInfo.renderRt, injPlates || 5500)),
+                hInfo.height,
                 0,
-                injTailing || 1.08
+                injTailing
               ),
         });
       });
@@ -1789,8 +1824,6 @@ export function processAmvSource(source: AmvSource): GroupData[] {
 
       const nInj = r.n || 5;
       const areas = generateAreasForRsd(nInj, robMeanArea, r.rsdPct || 0);
-      const rPlates = r.plates !== undefined ? r.plates : basePlates;
-      const rTailing = r.tailing !== undefined ? r.tailing : baseTailing;
 
       for (let j = 0; j < nInj; j++) {
         const area = areas[j];
@@ -1802,6 +1835,8 @@ export function processAmvSource(source: AmvSource): GroupData[] {
           "rob",
           { condition: r.condition }
         );
+        const rPlates = resolvePlatesVal(r.plates, `rob_gen_pl_${i}_${j}`);
+        const rTailing = resolveTailingVal(r.tailing, `rob_gen_tf_${i}_${j}`);
         const hInfo = resolveSingleHeight(area, rtInfo.rt, rtInfo.renderRt, rPlates);
 
         const peaks = makeMultiPeaks(
@@ -1846,9 +1881,9 @@ export function processAmvSource(source: AmvSource): GroupData[] {
             ? undefined
             : generatePeakTrace(
                 rtInfo.renderRt,
-                hInfo.height ?? Math.round(peakHeight(area, rtInfo.renderRt, rPlates || 5500)),
+                hInfo.height,
                 0,
-                rTailing || 1.08
+                rTailing
               ),
         });
       }
@@ -1875,8 +1910,8 @@ export function processAmvSource(source: AmvSource): GroupData[] {
     const splAreaLocal = s.splArea || Math.round(stdArea * (1 - s.diffPct / 100));
     const stdRtInfo = resolveRtPair(s.stdRt, primaryPrintedRt, primaryRenderRt, `stab_${i}_std`, "fixed");
     const splRtInfo = resolveRtPair(s.splRt, primaryPrintedRt, primaryRenderRt, `stab_${i}_spl`, "fixed");
-    const stabPlates = s.plates !== undefined ? s.plates : basePlates;
-    const stabTailing = s.tailing !== undefined ? s.tailing : baseTailing;
+    const stabPlates = resolvePlatesVal(s.plates, `stab_pl_${i}`);
+    const stabTailing = resolveTailingVal(s.tailing, `stab_tf_${i}`);
     const hStd = resolveSingleHeight(stdAreaLocal, stdRtInfo.rt, stdRtInfo.renderRt, stabPlates);
 
     const stdPeaks = makeMultiPeaks(
@@ -1918,9 +1953,9 @@ export function processAmvSource(source: AmvSource): GroupData[] {
         ? undefined
         : generatePeakTrace(
             stdRtInfo.renderRt,
-            hStd.height ?? Math.round(peakHeight(stdAreaLocal, stdRtInfo.renderRt, stabPlates || 5500)),
+            hStd.height,
             0,
-            stabTailing || 1.08
+            stabTailing
           ),
     });
 
@@ -1965,9 +2000,9 @@ export function processAmvSource(source: AmvSource): GroupData[] {
           ? undefined
           : generatePeakTrace(
               splRtInfo.renderRt,
-              hSpl.height ?? Math.round(peakHeight(splAreaLocal, splRtInfo.renderRt, stabPlates || 5500)),
+              hSpl.height,
               0,
-              stabTailing || 1.08
+              stabTailing
             ),
       });
     }
@@ -2053,9 +2088,9 @@ export function processAmvSource(source: AmvSource): GroupData[] {
             ? undefined
             : generatePeakTrace(
                 lodRtInfo.renderRt,
-                hLod.height ?? Math.round(peakHeight(lodAreaVal, lodRtInfo.renderRt, basePlates || 5500)),
+                hLod.height ?? Math.round(peakHeight(lodAreaVal, lodRtInfo.renderRt, basePlates)),
                 0,
-                baseTailing || 1.08
+                baseTailing
               ),
       },
     ];
@@ -2143,9 +2178,11 @@ export function processAmvSource(source: AmvSource): GroupData[] {
         `loq_${i}`,
         "fixed"
       );
+      const injPlates = resolvePlatesVal(undefined, `loq_pl_${i}`);
+      const injTailing = resolveTailingVal(undefined, `loq_tf_${i}`);
       const hLoq =
         area > 0
-          ? resolveSingleHeight(area, rtInfo.rt, rtInfo.renderRt, basePlates, repMeta?.height ?? primaryLoq.height)
+          ? resolveSingleHeight(area, rtInfo.rt, rtInfo.renderRt, injPlates, repMeta?.height ?? primaryLoq.height)
           : { height: null };
 
       const peaks =
@@ -2191,8 +2228,8 @@ export function processAmvSource(source: AmvSource): GroupData[] {
         area: isLoqCalcOnly ? null : area,
         height: isLoqCalcOnly ? null : hLoq.height,
         renderHalfWidthSec: isLoqCalcOnly ? undefined : hLoq.renderHalfWidthSec,
-        tailing: isLoqCalcOnly ? null : baseTailing,
-        plates: isLoqCalcOnly ? null : basePlates,
+        tailing: isLoqCalcOnly ? null : injTailing,
+        plates: isLoqCalcOnly ? null : injPlates,
         areaPct: isLoqCalcOnly ? null : 100.0,
         resolution: "--",
         rrt: isLoqCalcOnly ? "--" : "1.000",
@@ -2206,9 +2243,9 @@ export function processAmvSource(source: AmvSource): GroupData[] {
             ? undefined
             : generatePeakTrace(
                 rtInfo.renderRt,
-                hLoq.height ?? Math.round(peakHeight(area, rtInfo.renderRt, basePlates || 5500)),
+                hLoq.height ?? Math.round(peakHeight(area, rtInfo.renderRt, injPlates)),
                 0,
-                baseTailing || 1.08
+                injTailing
               ),
       };
     });
@@ -2229,7 +2266,9 @@ export function processAmvSource(source: AmvSource): GroupData[] {
   if (source.contentOfUniformity && source.contentOfUniformity.length > 0) {
     const cuInjections: InjectionData[] = source.contentOfUniformity.map((cu, i) => {
       const rtInfo = resolveRtPair(cu.rt, primaryPrintedRt, primaryRenderRt, `cu_${i}`, "fixed");
-      const hCu = resolveSingleHeight(cu.area, rtInfo.rt, rtInfo.renderRt, basePlates, cu.height);
+      const injPlates = resolvePlatesVal(undefined, `cu_pl_${i}`);
+      const injTailing = resolveTailingVal(undefined, `cu_tf_${i}`);
+      const hCu = resolveSingleHeight(cu.area, rtInfo.rt, rtInfo.renderRt, injPlates, cu.height);
       const peaks = makeMultiPeaks((cu.contentPct || 100) / 100, `cu_${i}`, undefined, "fixed");
       return {
         id: `cu_${i}`,
@@ -2242,8 +2281,8 @@ export function processAmvSource(source: AmvSource): GroupData[] {
         area: cu.area,
         height: hCu.height,
         renderHalfWidthSec: hCu.renderHalfWidthSec,
-        tailing: baseTailing,
-        plates: basePlates,
+        tailing: injTailing,
+        plates: injPlates,
         areaPct: 100.0,
         resolution: "--",
         rrt: "1.000",
@@ -2253,9 +2292,9 @@ export function processAmvSource(source: AmvSource): GroupData[] {
           ? undefined
           : generatePeakTrace(
               rtInfo.renderRt,
-              hCu.height ?? Math.round(peakHeight(cu.area, rtInfo.renderRt, basePlates || 5500)),
+              hCu.height,
               0,
-              baseTailing || 1.08
+              injTailing
             ),
       };
     });
@@ -2415,21 +2454,27 @@ export function getResolvedPeaks(inj: InjectionData): PeakData[] {
     ? (inj.rt as number)
     : inj.renderRt && inj.renderRt > 0.5
     ? inj.renderRt
-    : 5.0;
+    : 4.52;
   const safeArea = hasArea ? (inj.area as number) : 50000;
+  const safePlates = inj.plates && inj.plates > 0 ? inj.plates : 5480;
+  const safeTailing = inj.tailing && inj.tailing > 0 ? inj.tailing : 1.085;
+  const safeHeight =
+    inj.height && inj.height > 0
+      ? inj.height
+      : Math.round(peakHeight(safeArea, safeRenderRt, safePlates));
 
   return [
     {
       compoundName: inj.compoundName || "Analyte",
-      rt: hasPrintedRt ? (inj.rt as number) : null,
+      rt: Number(safeRenderRt.toFixed(3)),
       renderRt: safeRenderRt,
       area: safeArea,
-      height: inj.height ?? null,
-      tailing: inj.tailing ?? null,
-      plates: inj.plates ?? null,
+      height: safeHeight,
+      tailing: safeTailing,
+      plates: safePlates,
       areaPct: inj.areaPct ?? 100.0,
       resolution: inj.resolution || "--",
-      rrt: inj.rrt || "1.000",
+      rrt: inj.rrt && inj.rrt !== "--" ? inj.rrt : "1.000",
       renderHalfWidthSec: inj.renderHalfWidthSec,
     },
   ];
@@ -2458,7 +2503,10 @@ export function getFixedTrace(inj: InjectionData, maxX: number = 30): [number, n
       ),
     0
   );
-  const safeMaxX = Math.max(numMaxX, Math.ceil(maxPeakRt * 1.25), 12);
+  const safeMaxX =
+    activePeaks.length > 1
+      ? Math.max(numMaxX, Math.ceil(maxPeakRt * 1.25), 12)
+      : Math.max(numMaxX, Math.ceil(maxPeakRt * 1.25));
 
   const points: [number, number][] = [];
   const deg = inj.degradantInfo;

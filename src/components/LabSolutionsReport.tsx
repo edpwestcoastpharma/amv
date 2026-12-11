@@ -78,21 +78,6 @@ function getSectionCode(g: GroupData): string {
   return map[s];
 }
 
-function formatLcdName(
-  baseName: string | undefined,
-  sectionCode: string,
-  injNo: string
-): string {
-  const cleanBase =
-    (baseName || "AMV")
-      .replace(/^AMV_Report_/i, "")
-      .replace(/_HPLC$/i, "")
-      .replace(/[^a-zA-Z0-9-]+/g, "_")
-      .replace(/_+/g, "_")
-      .replace(/^_+|_+$/g, "")
-      .slice(0, 18) || "AMV";
-  return `${cleanBase}_${sectionCode}_${injNo}.lcd`;
-}
 
 function resolveCompoundSampleName(
   pkSampleName: string | undefined,
@@ -280,7 +265,6 @@ const SingleInjectionTable: React.FC<{ inj: InjectionData; compoundName: string 
 
   return (
     <div className="mt-2 text-[10px] font-sans px-1">
-      <div className="font-bold mb-0.5 tracking-tight">&lt;&lt; Detector A &gt;&gt;</div>
       <table className="ls-table w-full table-fixed border-collapse text-[9px] font-sans">
         <colgroup>
           <col style={{ width: "7%" }} />
@@ -531,6 +515,9 @@ interface BlockStats {
   validCount: number;
   rtS: StatsResult;
   arS: StatsResult;
+  wtS: StatsResult;
+  spikedS: StatsResult;
+  recMgS: StatsResult;
   htS: StatsResult;
   tfS: StatsResult;
   plS: StatsResult;
@@ -547,15 +534,15 @@ function computeBlockStats(subset: InjectionData[]): BlockStats {
       i.area !== null &&
       i.area !== undefined &&
       Number(i.area) > 0 &&
-      i.rt !== null &&
-      i.rt !== undefined &&
-      Number(i.rt) > 0 &&
       !i.isNoPeak
   );
   return {
     validCount: valid.length,
     rtS: stats(valid.map((i) => i.rt)),
     arS: stats(valid.map((i) => i.area)),
+    wtS: stats(valid.map((i) => i.weightMg)),
+    spikedS: stats(valid.map((i) => i.addedMg)),
+    recMgS: stats(valid.map((i) => i.recoveredMg)),
     htS: stats(valid.map((i) => i.height)),
     tfS: stats(valid.map((i) => i.tailing)),
     plS: stats(valid.map((i) => i.plates)),
@@ -692,7 +679,7 @@ function prepareCompoundContext(
   const showSnCol = section === "lod" || section === "loq";
   const showRecoveryCol = section === "accuracy" || section === "loq";
   const showWeightCol =
-    (section === "methodPrec" || section === "intermPrec") &&
+    (section === "sst" || section === "methodPrec" || section === "intermPrec") &&
     rows.some((r) => r.weightMg !== null && r.weightMg !== undefined);
   const showAssayCol =
     (section === "methodPrec" || section === "intermPrec") &&
@@ -1117,6 +1104,15 @@ export const LabSolutionsReport: React.FC<LabSolutionsReportProps> = ({
             case "area":
               content = sd.pick(s.arS, sd.isRsd ? 2 : 0);
               break;
+            case "weight":
+              content = s.wtS.n > 0 ? sd.pick(s.wtS, 2) : "";
+              break;
+            case "spiked":
+              content = s.spikedS.n > 0 ? sd.pick(s.spikedS, 2) : "";
+              break;
+            case "recovered":
+              content = s.recMgS.n > 0 ? sd.pick(s.recMgS, 2) : "";
+              break;
             case "assay":
               content = sd.pick(s.assayS, 2);
               break;
@@ -1192,7 +1188,11 @@ export const LabSolutionsReport: React.FC<LabSolutionsReportProps> = ({
       case "conc":
         return (
           <td key={col.key} className={`${cellPad} ${alignCls} font-mono tabular-nums`}>
-            {inj.concUgMl !== null && inj.concUgMl !== undefined ? inj.concUgMl : "--"}
+            {inj.concUgMl !== null && inj.concUgMl !== undefined
+              ? Number.isInteger(inj.concUgMl)
+                ? inj.concUgMl
+                : inj.concUgMl.toFixed(2)
+              : "--"}
           </td>
         );
       case "spiked":
@@ -1313,7 +1313,6 @@ export const LabSolutionsReport: React.FC<LabSolutionsReportProps> = ({
       showLinearitySummary,
       showOverlayPlot,
       partIndex,
-      totalParts,
     } = payload;
     const {
       section,
@@ -1324,7 +1323,6 @@ export const LabSolutionsReport: React.FC<LabSolutionsReportProps> = ({
       shouldSplitBlocks,
       colSpecs,
       overallStats,
-      displayConc,
       linLevelMeans,
       linRegression,
     } = ctx;
@@ -1349,39 +1347,6 @@ export const LabSolutionsReport: React.FC<LabSolutionsReportProps> = ({
         key={`det-id-${compoundIdNum}-${compoundTitle}-p${partIndex}`}
         className={compact ? "space-y-1 mt-2" : "space-y-2 mb-2"}
       >
-        <div className="flex flex-wrap items-baseline justify-between border-b border-black pb-0.5">
-          <div>
-            <div className="text-[11px] font-sans font-bold text-black">
-              &lt;&lt; Detector A &gt;&gt;
-              {totalParts > 1 && (
-                <span className="ml-2 font-normal text-[9.5px] text-slate-600">
-                  (Table Part {partIndex} of {totalParts})
-                </span>
-              )}
-            </div>
-            <div className="text-[10.5px] font-sans font-semibold text-black">
-              ID#{compoundIdNum} Compound Name: {compoundTitle}
-            </div>
-          </div>
-          {displayConc !== null && displayConc !== undefined && (
-            <div className="text-[9.5px] font-mono text-slate-800">
-              Nominal Conc.: <strong>{displayConc} mcg/ml</strong>
-            </div>
-          )}
-        </div>
-
-        {slices.some((s) => s.rows.length > 0) && (
-          <div className="text-[8px] font-mono text-slate-700 bg-slate-50 border border-slate-300 px-1.5 py-0.5 leading-tight whitespace-nowrap overflow-x-auto">
-            <strong className="font-sans text-black">Data Files: </strong>
-            {(() => {
-              const allSliceRows = slices.flatMap((s) => s.rows);
-              if (allSliceRows.length <= 6) {
-                return allSliceRows.map((r) => formatLcdName(header.baseName, sectionCode, r.no)).join(", ");
-              }
-              return `${formatLcdName(header.baseName, sectionCode, allSliceRows[0].no)} … ${formatLcdName(header.baseName, sectionCode, allSliceRows[allSliceRows.length - 1].no)} (${allSliceRows.length} runs)`;
-            })()}
-          </div>
-        )}
 
         {showOverlayPlot && (
           <SpecificityOverlayPlot
@@ -1486,7 +1451,7 @@ export const LabSolutionsReport: React.FC<LabSolutionsReportProps> = ({
                 <span className="font-sans font-bold">Level Mean Areas:</span>
                 {Array.from(linLevelMeans.entries()).map(([conc, mean]) => (
                   <span key={conc}>
-                    {conc} mcg/ml: <strong>{mean.toLocaleString()}</strong>
+                    {Number.isInteger(conc) ? conc : conc.toFixed(2)} mcg/ml: <strong>{mean.toLocaleString()}</strong>
                   </span>
                 ))}
               </div>
@@ -1625,7 +1590,7 @@ export const LabSolutionsReport: React.FC<LabSolutionsReportProps> = ({
           <>
             <div
               data-page-type="validation-verification"
-              className={`report-page w-full max-w-[210mm] min-h-[296mm] mx-auto p-[10mm_12mm_16mm_12mm] bg-white text-black shadow-md border border-slate-300 relative select-none font-serif ${
+              className={`report-page w-full max-w-[210mm] min-h-[296mm] mx-auto p-[10mm_12mm_12mm_12mm] bg-white text-black shadow-md border border-slate-300 relative select-none font-serif ${
                 scannedLook ? "scanned-paper" : ""
               }`}
               style={{
@@ -1671,16 +1636,11 @@ export const LabSolutionsReport: React.FC<LabSolutionsReportProps> = ({
               <ValidationChecklist groups={groups} amvSource={amvSource} />
               <ConflictsDetected amvSource={amvSource} />
               <MissingData amvSource={amvSource} />
-
-              <div className="absolute bottom-[6mm] left-[12mm] right-[12mm] flex justify-between items-center text-[9px] font-sans text-slate-700 border-t border-black pt-1">
-                <span>Analytical Method Validation Verification</span>
-                <span className="font-mono text-[8px] text-slate-500">Page 1 of {totalPages}</span>
-              </div>
             </div>
 
             <div
               data-page-type="summary"
-              className={`report-page w-full max-w-[210mm] min-h-[296mm] mx-auto p-[8mm_10mm_16mm_10mm] bg-white text-black shadow-md border border-slate-300 relative select-none ${
+              className={`report-page w-full max-w-[210mm] min-h-[296mm] mx-auto p-[8mm_10mm_12mm_10mm] bg-white text-black shadow-md border border-slate-300 relative select-none ${
                 scannedLook ? "scanned-paper" : ""
               }`}
               style={{
@@ -1701,13 +1661,6 @@ export const LabSolutionsReport: React.FC<LabSolutionsReportProps> = ({
 
               <div id="word-executive-summary">
                 <ValidationExecutiveSummary groups={groups} header={header} />
-              </div>
-
-              <div className="absolute bottom-[6mm] left-[10mm] right-[10mm] flex justify-between items-center text-[9px] font-sans text-slate-700 border-t border-slate-300 pt-1">
-                <span className="font-mono text-[8px] text-slate-500">
-                  Method Validation Executive Summary
-                </span>
-                <span className="font-mono text-[8px] text-slate-500">Page 2 of {totalPages}</span>
               </div>
             </div>
           </>
@@ -1767,7 +1720,7 @@ export const LabSolutionsReport: React.FC<LabSolutionsReportProps> = ({
                 key={`page-${pageIdx}`}
                 data-page-type={pageData.type}
                 data-group-id={g.id}
-                className={`report-page w-full max-w-[210mm] min-h-[296mm] mx-auto p-[8mm_10mm_16mm_10mm] bg-white text-black shadow-md border border-slate-300 relative select-none ${
+                className={`report-page w-full max-w-[210mm] min-h-[296mm] mx-auto p-[8mm_10mm_12mm_10mm] bg-white text-black shadow-md border border-slate-300 relative select-none ${
                   scannedLook ? "scanned-paper" : ""
                 }`}
                 style={{
@@ -1923,14 +1876,6 @@ export const LabSolutionsReport: React.FC<LabSolutionsReportProps> = ({
                   );
                 })()}
 
-                <div className="absolute bottom-[6mm] left-[10mm] right-[10mm] flex justify-between items-center border-t border-slate-300 pt-1">
-                  <span className="font-mono text-[7.5px] text-slate-500 tracking-wider">
-                    DRAFT, not instrument raw data
-                  </span>
-                  <span className="font-mono text-[8px] text-slate-500">
-                    Page {pageNum} of {totalPages}
-                  </span>
-                </div>
               </div>
             );
           })
@@ -1939,7 +1884,7 @@ export const LabSolutionsReport: React.FC<LabSolutionsReportProps> = ({
         {showValidationSummary && (
           <div
             data-page-type="traceability"
-            className={`report-page w-full max-w-[210mm] min-h-[296mm] mx-auto p-[10mm_12mm_16mm_12mm] bg-white text-black shadow-md border border-slate-300 relative select-none font-serif ${
+            className={`report-page w-full max-w-[210mm] min-h-[296mm] mx-auto p-[10mm_12mm_12mm_12mm] bg-white text-black shadow-md border border-slate-300 relative select-none font-serif ${
               scannedLook ? "scanned-paper" : ""
             }`}
             style={{
@@ -1958,13 +1903,6 @@ export const LabSolutionsReport: React.FC<LabSolutionsReportProps> = ({
             </div>
 
             <TraceabilityTable groups={groups} />
-
-            <div className="absolute bottom-[6mm] left-[12mm] right-[12mm] flex justify-between items-center text-[9px] font-sans text-slate-700 border-t border-black pt-1">
-              <span>Section 5: Traceability Table (Principle 0)</span>
-              <span className="font-mono text-[8px] text-slate-500">
-                Page {totalPages} of {totalPages}
-              </span>
-            </div>
           </div>
         )}
       </div>

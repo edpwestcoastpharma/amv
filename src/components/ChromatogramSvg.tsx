@@ -15,23 +15,21 @@ interface ChromatogramSvgProps {
 }
 
 function formatPeakLabel(raw: string | undefined, fallbackCompound: string): string {
-  if (raw && raw.trim()) {
-    const cleaned = raw
+  const stripSuffix = (s: string) =>
+    s
       .trim()
       .replace(
-        /\s*(oral\s+solution|tablets?|capsules?|injection|suspension|syrup|cream|ointment|gel|besylate|medoxomil|bp|usp|ep|ip|pm).*$/i,
+        /\s*(?:(?:prolonged|sustained|extended|modified|delayed)[-\s]*release|oral\s+solution|tablets?|capsules?|injection|suspension|syrup|cream|ointment|gel|besylate|medoxomil|\bbp\b|\busp\b|\bep\b|\bip\b|\bpm\b).*$/i,
         ""
       )
       .trim();
+
+  if (raw && raw.trim()) {
+    const cleaned = stripSuffix(raw);
     return cleaned || raw.trim();
   }
   const src = fallbackCompound || "COMPOUND";
-  const cleaned = src
-    .replace(
-      /\s*(oral\s+solution|tablets?|capsules?|injection|suspension|syrup|cream|ointment|gel|besylate|medoxomil|bp|usp|ep|ip|pm).*$/i,
-      ""
-    )
-    .trim();
+  const cleaned = stripSuffix(src);
   return cleaned || src;
 }
 
@@ -105,7 +103,10 @@ export const ChromatogramSvg: React.FC<ChromatogramSvgProps> = ({
       ),
     safeRt
   );
-  const x1 = Math.max(parsedRunTime, Math.ceil(maxPeakRt * 1.25), 12);
+  const x1 =
+    activePeaks.length > 1
+      ? Math.max(parsedRunTime, Math.ceil(maxPeakRt * 1.25), 12)
+      : Math.max(parsedRunTime, Math.ceil(maxPeakRt * 1.25));
   const x0 = 0;
 
   const xt = React.useMemo(() => getNiceXTicks(x1, small), [x1, small]);

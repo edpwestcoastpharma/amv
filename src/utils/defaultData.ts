@@ -131,7 +131,7 @@ export const DEFAULT_AMV_SOURCE: AmvSource = {
 };
 
 export function getDefaultGroups(): GroupData[] {
-  return processAmvSource(TIBOLONE_ASSAY_SOURCE);
+  return processAmvSource(ISOSORBIDE_AMV_SOURCE);
 }
 
 // -----------------------------------------------------------------------------------------
@@ -1169,7 +1169,159 @@ export const AMLO_OLME_SOURCE: AmvSource = {
   missing: [],
 };
 
+// -----------------------------------------------------------------------------------------
+// ISOSORBIDE MONONITRATE PROLONGED-RELEASE TABLETS BP 60 MG (WC/QC/AMV/280)
+// Single-Peak Assay Verification Report (11/07/2024) — 100% verbatim match to PDF tables
+// -----------------------------------------------------------------------------------------
+export const ISOSORBIDE_AMV_HEADER: ReportHeader = {
+  company: "WESTCOAST PHARMACEUTICAL WORKS LTD.",
+  address: "",
+  compound: "ISOSORBIDE MONONITRATE PROLONGED-RELEASE TABLETS BP 60 MG",
+  detector: "UV at 220 nm",
+  analyst: "QC. Chemist / QC. In-charge",
+  date: "11/07/2024",
+  baseName: "WC_QC_AMV_280",
+  batchNo: "WC/QC/AMV/280",
+  reportNo: "WC/QC/AMV/280",
+  strength: "60 mg",
+};
+
+export const ISOSORBIDE_AMV_SOURCE: AmvSource = {
+  headerInfo: {
+    company: "WESTCOAST PHARMACEUTICAL WORKS LTD.",
+    reportNo: "WC/QC/AMV/280",
+    batchNo: "WC/QC/AMV/280",
+    reportDate: "11/07/2024",
+    analyst: "QC. Chemist / QC. In-charge",
+    testParameter: "ASSAY OF ISOSORBIDE MONONITRATE BP BY HPLC",
+  },
+  product: {
+    name: "ISOSORBIDE MONONITRATE PROLONGED-RELEASE TABLETS BP 60 MG",
+    strength: "60 mg",
+    labelClaim: "60 mg",
+  },
+  method: {
+    runTimeMin: 12.0,
+    flowRate: 1.0,
+    columnTempC: 25,
+    wavelengthNm: 220,
+    injectionVolUl: 20,
+    workingConcUgMl: 96.0,
+  },
+  analyteRtMin: 4.520,
+  sst: [
+    { weightMg: 25.05, area: 64853, sampleName: "Working Standard 1" },
+    { weightMg: 25.02, area: 64594, sampleName: "Working Standard 2" },
+    { weightMg: 25.05, area: 64911, sampleName: "Working Standard 3" },
+    { weightMg: 24.98, area: 64381, sampleName: "Working Standard 4" },
+    { weightMg: 25.00, area: 64666, sampleName: "Working Standard 5" },
+    { weightMg: 25.03, area: 64666, sampleName: "Working Standard 6" },
+  ],
+  hasSpecificity: true,
+  specificityInjections: [
+    { sampleName: "Diluent / Blank", rt: null, area: 0, isNoPeak: true, statusText: "Not detected at analyte RT" },
+    { sampleName: "Placebo 1", rt: null, area: 0, isNoPeak: true, statusText: "NOT DETECTED" },
+    { sampleName: "Placebo 2", rt: null, area: 0, isNoPeak: true, statusText: "NOT DETECTED" },
+    { sampleName: "Placebo 3", rt: null, area: 0, isNoPeak: true, statusText: "NOT DETECTED" },
+    { sampleName: "Standard Solution (100%)", rt: null, area: 64679, isNoPeak: false },
+  ],
+  linearity: [
+    { levelPct: 60, concUgMl: 57.6, areas: [38779, 38759, 38792], meanArea: 38777 },
+    { levelPct: 80, concUgMl: 76.8, areas: [51757, 51737, 51634], meanArea: 51709 },
+    { levelPct: 100, concUgMl: 96.0, areas: [64533, 64582, 64531], meanArea: 64549 },
+    { levelPct: 120, concUgMl: 115.2, areas: [77933, 77566, 77537], meanArea: 77679 },
+    { levelPct: 140, concUgMl: 134.4, areas: [90247, 90112, 90017], meanArea: 90125 },
+  ],
+  range: [
+    { levelPct: 80, concUgMl: 76.8, setNo: 1, sampleId: "Set 1", sampleName: "80% Level Set 1 - Inj 1/2/3", areas: [51670, 51688, 51570] },
+    { levelPct: 80, concUgMl: 76.8, setNo: 2, sampleId: "Set 2", sampleName: "80% Level Set 2 - Inj 1/2/3", areas: [51803, 51572, 51494] },
+    { levelPct: 80, concUgMl: 76.8, setNo: 3, sampleId: "Set 3", sampleName: "80% Level Set 3 - Inj 1/2/3", areas: [51553, 51660, 51717] },
+    { levelPct: 80, concUgMl: 76.8, setNo: 4, sampleId: "Set 4", sampleName: "80% Level Set 4 - Inj 1/2/3", areas: [51729, 51711, 51667] },
+    { levelPct: 80, concUgMl: 76.8, setNo: 5, sampleId: "Set 5", sampleName: "80% Level Set 5 - Inj 1/2/3", areas: [51700, 51630, 51688] },
+    { levelPct: 80, concUgMl: 76.8, setNo: 6, sampleId: "Set 6", sampleName: "80% Level Set 6 - Inj 1/2/3", areas: [51672, 51737, 51629] },
+    { levelPct: 120, concUgMl: 115.2, setNo: 7, sampleId: "Set 7", sampleName: "120% Level Set 7 - Inj 1/2/3", areas: [77423, 77610, 77644] },
+    { levelPct: 120, concUgMl: 115.2, setNo: 8, sampleId: "Set 8", sampleName: "120% Level Set 8 - Inj 1/2/3", areas: [77250, 77675, 77688] },
+    { levelPct: 120, concUgMl: 115.2, setNo: 9, sampleId: "Set 9", sampleName: "120% Level Set 9 - Inj 1/2/3", areas: [77401, 77175, 77605] },
+    { levelPct: 120, concUgMl: 115.2, setNo: 10, sampleId: "Set 10", sampleName: "120% Level Set 10 - Inj 1/2/3", areas: [77311, 77342, 77572] },
+    { levelPct: 120, concUgMl: 115.2, setNo: 11, sampleId: "Set 11", sampleName: "120% Level Set 11 - Inj 1/2/3", areas: [77216, 77710, 77178] },
+    { levelPct: 120, concUgMl: 115.2, setNo: 12, sampleId: "Set 12", sampleName: "120% Level Set 12 - Inj 1/2/3", areas: [77222, 77255, 77396] },
+  ],
+  regression: {
+    slope: 670.14,
+    intercept: 234.8,
+    r: 0.99995,
+    r2: 0.9999,
+  },
+  methodPrec: [
+    { weightMg: 374.87, area: 63706, assayPct: 98.08, sampleName: "SAM 01" },
+    { weightMg: 375.1, area: 64541, assayPct: 99.3, sampleName: "SAM 02" },
+    { weightMg: 375.03, area: 63717, assayPct: 98.05, sampleName: "SAM 03" },
+    { weightMg: 375.08, area: 63983, assayPct: 98.45, sampleName: "SAM 04" },
+    { weightMg: 374.95, area: 64414, assayPct: 99.15, sampleName: "SAM 05" },
+    { weightMg: 374.93, area: 63857, assayPct: 98.29, sampleName: "SAM 06" },
+  ],
+  analyst1Prec: [
+    { weightMg: 375.12, area: 64282, assayPct: 98.9, sampleName: "Analyst-1 Prep 1" },
+    { weightMg: 374.92, area: 63951, assayPct: 98.44, sampleName: "Analyst-1 Prep 2" },
+    { weightMg: 375.03, area: 63758, assayPct: 98.11, sampleName: "Analyst-1 Prep 3" },
+    { weightMg: 374.88, area: 63469, assayPct: 97.71, sampleName: "Analyst-1 Prep 4" },
+    { weightMg: 374.86, area: 63801, assayPct: 98.23, sampleName: "Analyst-1 Prep 5" },
+    { weightMg: 375.11, area: 64309, assayPct: 98.94, sampleName: "Analyst-1 Prep 6" },
+  ],
+  intermPrec: [
+    { weightMg: 374.99, area: 64139, assayPct: 98.71, sampleName: "Analyst-2 Prep 1" },
+    { weightMg: 375.1, area: 63519, assayPct: 97.73, sampleName: "Analyst-2 Prep 2" },
+    { weightMg: 375.11, area: 63874, assayPct: 98.27, sampleName: "Analyst-2 Prep 3" },
+    { weightMg: 375.05, area: 63770, assayPct: 98.13, sampleName: "Analyst-2 Prep 4" },
+    { weightMg: 375.13, area: 64351, assayPct: 99.0, sampleName: "Analyst-2 Prep 5" },
+    { weightMg: 374.97, area: 63550, assayPct: 97.81, sampleName: "Analyst-2 Prep 6" },
+  ],
+  accuracy: [
+    { levelPct: 80, addedMg: 19.96, area: 51041, recoveredMg: 19.73, recoveryPct: 98.85, sampleName: "80% level - 1" },
+    { levelPct: 80, addedMg: 20.02, area: 51468, recoveredMg: 19.89, recoveryPct: 99.35, sampleName: "80% level - 2" },
+    { levelPct: 80, addedMg: 19.96, area: 51967, recoveredMg: 20.09, recoveryPct: 100.65, sampleName: "80% level - 3" },
+    { levelPct: 100, addedMg: 24.99, area: 64050, recoveredMg: 24.76, recoveryPct: 99.08, sampleName: "100% level - 4" },
+    { levelPct: 100, addedMg: 25.0, area: 64775, recoveredMg: 25.04, recoveryPct: 100.16, sampleName: "100% level - 5" },
+    { levelPct: 100, addedMg: 25.02, area: 64707, recoveredMg: 25.01, recoveryPct: 99.96, sampleName: "100% level - 6" },
+    { levelPct: 120, addedMg: 29.99, area: 77366, recoveredMg: 29.9, recoveryPct: 99.7, sampleName: "120% level - 7" },
+    { levelPct: 120, addedMg: 30.0, area: 77697, recoveredMg: 30.03, recoveryPct: 100.1, sampleName: "120% level - 8" },
+    { levelPct: 120, addedMg: 30.04, area: 78333, recoveredMg: 30.28, recoveryPct: 100.8, sampleName: "120% level - 9" },
+  ],
+  robustness: [],
+  stability: [],
+  degradation: null,
+  conflicts: [
+    {
+      field: "Working Standard Concentration",
+      values: [
+        "0.01% w/v (100.00 mcg/ml) in Methodology 2.6(2)",
+        "96.00 mcg/ml in Sections 3.3, 3.4 & 3.5",
+      ],
+      used: "96.00 mcg/ml (from results tables & dilution math)",
+    },
+    {
+      field: "Accuracy Spike Levels",
+      values: [
+        "75%, 100% and 125% in Section 3.6 narrative text",
+        "80%, 100% and 120% in Table 8 results",
+      ],
+      used: "80%, 100% and 120% (from Table 8)",
+    },
+  ],
+  missing: [
+    "Ret. Time (4.520 min), USP Tailing Factor (NMT 2.0), Theoretical Plates (NLT 800) & C1 Peak Height are derived per USP/LabSolutions equations where WC/QC/AMV/280 only printed Area/Weight tables.",
+    "Robustness, Solution Stability, Forced Degradation, LOD & LOQ tables (not included in Protocol WC/QC/AMV/280)",
+  ],
+};
+
 export const AMV_PRESET_LIST = [
+  {
+    id: "isosorbide_assay",
+    name: "💊 Isosorbide Mononitrate PR Tablets BP 60 mg (WC/QC/AMV/280)",
+    code: "WC/QC/AMV/280",
+    header: ISOSORBIDE_AMV_HEADER,
+    source: ISOSORBIDE_AMV_SOURCE,
+  },
   {
     id: "amlo_val_hctz",
     name: "🎯 3-Content AMV: Amlodipine + Valsartan + HCTZ (3 Peaks)",
