@@ -25,6 +25,8 @@ import {
   getDefaultGroups,
   TIBOLONE_ASSAY_HEADER,
   TIBOLONE_ASSAY_SOURCE,
+  AMLO_VAL_HCTZ_HEADER,
+  AMLO_VAL_HCTZ_SOURCE,
   AMV_PRESET_LIST,
 } from "./utils/defaultData";
 import {
@@ -77,19 +79,48 @@ export default function App() {
   });
 
   const showFlash = (msg: string, type: "info" | "warn" | "err" = "info") => {
-    setFlash({ msg, type });
+    let cleanMsg = msg;
+    try {
+      if (cleanMsg.includes('{"error"') || (cleanMsg.startsWith("{") && cleanMsg.endsWith("}"))) {
+        const match = cleanMsg.match(/\{[\s\S]*\}/);
+        if (match) {
+          const parsed = JSON.parse(match[0]);
+          if (parsed?.error?.message) {
+            cleanMsg = parsed.error.message;
+          }
+        }
+      }
+    } catch (_) {}
+
+    if (
+      cleanMsg.includes("RESOURCE_EXHAUSTED") ||
+      cleanMsg.includes("limit: 20") ||
+      cleanMsg.includes("Quota exceeded")
+    ) {
+      cleanMsg =
+        "⚠️ Gemini Free Tier daily quota limit reached (20 requests/day). Enter your Gemini API key under 'Custom Gemini Key' or click 'Sample Data' to generate reports without limits.";
+    } else if (
+      cleanMsg.includes("503") ||
+      cleanMsg.includes("high demand") ||
+      cleanMsg.includes("UNAVAILABLE")
+    ) {
+      cleanMsg =
+        "⚠️ Google Gemini is currently experiencing temporary high demand across public servers. Please retry in a few moments or enter your Gemini API key.";
+    }
+
+    setFlash({ msg: cleanMsg, type });
     if (type !== "err") {
       setTimeout(() => {
-        setFlash((prev) => (prev?.msg === msg ? null : prev));
+        setFlash((prev) => (prev?.msg === cleanMsg ? null : prev));
       }, 7000);
     }
   };
 
-  // Report Header Details
+  // Report Header Details: Default to Single-Peak Tibolone Assay
   const [selectedPresetId, setSelectedPresetId] = useState<string>("tibolone_assay");
   const [header, setHeader] = useState<ReportHeader>(TIBOLONE_ASSAY_HEADER);
 
-  // Validation Groups: Default to complete 8-parameter suite
+  // Validation Groups: Default to complete 8-parameter suite with single peak
   const [groups, setGroups] = useState<GroupData[]>(() => processAmvSource(TIBOLONE_ASSAY_SOURCE));
   const [amvSource, setAmvSource] = useState<any>(TIBOLONE_ASSAY_SOURCE);
 
@@ -219,22 +250,62 @@ export default function App() {
     if (newGroups.length > 0) {
       setActiveGroupId(newGroups[0].id);
     }
-    
-    setHeader((prev) => ({
-      ...prev,
-      company: extracted.headerInfo?.company || prev.company,
-      reportNo: extracted.headerInfo?.reportNo || prev.reportNo,
-      batchNo: extracted.headerInfo?.batchNo || prev.batchNo,
-      date: extracted.headerInfo?.reportDate || prev.date,
-      analyst: extracted.headerInfo?.analyst || prev.analyst,
-      compound: extracted.product?.name || prev.compound,
-      strength: extracted.product?.strength || prev.strength,
-      detector: extracted.method?.wavelengthNm && extracted.method.wavelengthNm !== 205 ? `UV at ${extracted.method.wavelengthNm} nm` : "",
-      baseName: `AMV_Report_${(extracted.product?.name || "Compound").replace(/[^a-zA-Z0-9]/g, "_")}_HPLC`,
-    }));
-    
-    // Add validation output directly to the UI using a special top group if necessary
-    // or just leave it in the report. For now just switch to report view.
+
+    const analytesArr = Array.isArray(extracted.analytes) ? extracted.analytes : [];
+    const fallbackCompound =
+      analytesArr.length >= 2
+        ? analytesArr.map((a: any) => a.shortName || a.name).filter(Boolean).join(" + ")
+        : "";
+    const rawProductName = extracted.product?.name || "";
+    const resolvedCompound =
+      analytesArr.length >= 2 &&
+      rawProductName &&
+      analytesArr.some((a: any) => !rawProductName.toLowerCase().includes((a.shortName || a.name || "").toLowerCase().slice(0, 4)))
+        ? `${rawProductName} (${analytesArr.map((a: any) => a.shortName || a.name).join(" + ")})`
+        : rawProductName || fallbackCompound;
+
+    const rawCompany = extracted.headerInfo?.company || "ANALYTICAL LABORATORY";
+    const rawReportNo = extracted.headerInfo?.reportNo || "";
+    const protoDigits = rawReportNo
+      .replace(/[^a-zA-Z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "");
+    const cleanBasePrefix = protoDigits
+      ? (/westcoast/i.test(rawCompany) && !/^WC_/i.test(protoDigits)
+          ? `WC_${protoDigits}`
+          : protoDigits
+        ).slice(0, 18)
+      : (resolvedCompound || "AMV")
+          .replace(/[^a-zA-Z0-9]+/g, "_")
+          .replace(/^_+|_+$/g, "")
+          .slice(0, 14) || "AMV";
+
+    setHeader({
+      company: rawCompany,
+      address: "",
+      reportNo: rawReportNo || "--",
+      batchNo: extracted.headerInfo?.batchNo || "--",
+      date: extracted.headerInfo?.reportDate || "--",
+      analyst: extracted.headerInfo?.analyst || "--",
+      compound: resolvedCompound || "Analyte",
+      strength: extracted.product?.strength || "--",
+      detector: extracted.method?.wavelengthNm
+        ? `UV at ${extracted.method.wavelengthNm} nm`
+        : "UV/PDA",
+      baseName: cleanBasePrefix,
+    });
+
+    if (analytesArr.length >= 2) {
+      showFlash(
+        `✨ Extracted ${analytesArr.length}-Content AMV (${analytesArr.map((a: any) => `${a.shortName || a.name} @ ${a.rtMin}m`).join(", ")}) — plotting ${analytesArr.length} resolved peaks per chromatogram!`,
+        "info"
+      );
+    } else {
+      showFlash(
+        `✨ Extracted AMV report for ${resolvedCompound || "compound"} across ${newGroups.length} validation parameters.`,
+        "info"
+      );
+    }
+
     setActiveTab("report");
   };
 
@@ -326,8 +397,8 @@ export default function App() {
         },
         {
           pageIndices: selectedIndices,
-          scale: 1.0,
-          concurrency: 5,
+          scale: 1.75,
+          concurrency: 4,
           signal: abortController.signal,
         }
       );
@@ -572,6 +643,7 @@ export default function App() {
               onExtractionSuccess={handleExtractionSuccess}
               onFlash={showFlash}
               onDirectPdfDownload={handleDirectPdfDownload}
+              onLoadSample={handleLoadExample}
             />
 
             {/* 2-Column Work Layout */}

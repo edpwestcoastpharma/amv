@@ -117,13 +117,25 @@ export const Header: React.FC<HeaderProps> = ({
               title="Select loaded AMV method & dataset"
             >
               <option value="tibolone_assay" className="bg-slate-900 text-white">
-                Tibolone Assay &amp; CU HPLC (AMV-ASSAY-CU)
+                💊 Tibolone Tablets BP 2.5 mg — Assay &amp; CU HPLC
+              </option>
+              <option value="amlo_val_hctz" className="bg-slate-900 text-white">
+                🎯 3-Content AMV: AMLO + VAL + HCTZ (3 Peaks)
+              </option>
+              <option value="olme_amlo_hctz" className="bg-slate-900 text-white">
+                3-Content AMV: HCTZ + AMLO + OLME (3 Peaks)
+              </option>
+              <option value="amlo_olme" className="bg-slate-900 text-white">
+                2-Content AMV: AMLO + OLME (2 Peaks)
               </option>
               <option value="tibolone_disso" className="bg-slate-900 text-white">
                 Tibolone Dissolution HPLC (AMV-DIS)
               </option>
               <option value="tibolone_rs" className="bg-slate-900 text-white">
                 Tibolone Related Substances HPLC (AMV-RS)
+              </option>
+              <option value="metformin_rs" className="bg-slate-900 text-white">
+                Metformin HCl Related Substances HPLC
               </option>
               <option value="cetirizine_std" className="bg-slate-900 text-white">
                 Cetirizine Standard AMV

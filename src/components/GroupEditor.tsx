@@ -1,12 +1,13 @@
 import React, { useState } from "react";
-import { GroupData, InjectionData } from "../types";
+import { GroupData, InjectionData, PeakData } from "../types";
 import {
   num,
   fmt,
   stats,
-  calculateRRT,
-  calculateResolution,
   peakHeight,
+  normalizePeaks,
+  getFixedTrace,
+  getResolvedPeaks,
 } from "../utils/calculations";
 import { parseQuickPaste } from "../utils/parsers";
 import { ChromatogramSvg } from "./ChromatogramSvg";
@@ -71,12 +72,12 @@ export const GroupEditor: React.FC<GroupEditorProps> = ({
     if (
       ["rt", "area", "height", "tailing", "plates", "areaPct"].includes(field)
     ) {
-      (target as any)[field] = num(val);
+      (target as any)[field] = val === "" || val === null ? null : num(val);
     } else {
       (target as any)[field] = val;
     }
 
-    // Auto-calculate height if area, rt, or plates change and height was not manually overridden
+    // Auto-calculate height if area, rt, or plates change and plates is available
     if (["area", "rt", "plates"].includes(field) && target.area && target.rt && target.plates) {
       target.height = Math.round(peakHeight(target.area, target.rt, target.plates));
     }
@@ -163,6 +164,116 @@ export const GroupEditor: React.FC<GroupEditorProps> = ({
 
   const activeInjection =
     group.injections[selectedInjIndex] || group.injections[0] || null;
+
+  const currentPeakCount =
+    group.injections.find((i) => i.peaks && i.peaks.length > 1)?.peaks?.length || 1;
+
+  const handleSetPeakCount = (targetCount: 1 | 2 | 3) => {
+    const nextInjections = group.injections.map((inj) => {
+      const isBlank =
+        inj.isNoPeak ||
+        (inj.area !== null && Number(inj.area) === 0 && (!inj.peaks || inj.peaks.length === 0));
+      if (isBlank) return inj;
+
+      if (targetCount === 1) {
+        const firstPk = inj.peaks?.[0];
+        return {
+          ...inj,
+          rt: firstPk?.rt ?? inj.rt,
+          area: firstPk?.area ?? inj.area,
+          height: firstPk?.height ?? inj.height,
+          tailing: firstPk?.tailing ?? inj.tailing,
+          plates: firstPk?.plates ?? inj.plates,
+          peaks: undefined,
+          _trace: undefined,
+        };
+      }
+
+      const existing = getResolvedPeaks(inj);
+      const baseRt = existing[0]?.rt || inj.rt || 2.3;
+      const baseArea = existing[0]?.area || inj.area || 950000;
+      const basePlates = existing[0]?.plates || inj.plates || 5500;
+      const baseTailing = existing[0]?.tailing || inj.tailing || 1.12;
+      const maxTime = Math.max(runTimeMin || 10, 10);
+
+      const defaultNames =
+        targetCount === 3
+          ? ["Hydrochlorothiazide", "Amlodipine", "Olmesartan"]
+          : [compound ? compound.split(/[+/]/)[0].trim() : "API-1", "API-2"];
+
+      const newPeaks: PeakData[] = [];
+      for (let k = 0; k < targetCount; k++) {
+        if (existing[k]) {
+          newPeaks.push({ ...existing[k] });
+        } else {
+          const prevRt = newPeaks[k - 1]?.rt || baseRt;
+          const nextRt = Number(Math.min(maxTime - 1.2, prevRt + 2.1).toFixed(3));
+          const ratio = k === 1 ? 1.18 : 2.35;
+          const nextArea = Math.round(baseArea * ratio);
+          newPeaks.push({
+            compoundName: defaultNames[k] || `API-${k + 1}`,
+            rt: nextRt,
+            area: nextArea,
+            plates: basePlates,
+            tailing: baseTailing,
+            height: basePlates ? Math.round(peakHeight(nextArea, nextRt, basePlates)) : null,
+          });
+        }
+      }
+      const normalized = normalizePeaks(newPeaks, newPeaks[0]?.compoundName);
+      return {
+        ...inj,
+        peaks: normalized,
+        _trace: undefined,
+      };
+    });
+
+    onUpdateGroup({ ...group, injections: nextInjections });
+    onFlash(
+      targetCount === 1
+        ? `Switched "${group.name}" to single-peak chromatogram mode`
+        : `Configured "${group.name}" for ${targetCount}-content (${targetCount}-peak) HPLC chromatograms`,
+      "info"
+    );
+  };
+
+  const handleUpdateSubPeak = (
+    injIdx: number,
+    pkIdx: number,
+    field: keyof PeakData,
+    val: string
+  ) => {
+    const targetInj = group.injections[injIdx];
+    if (!targetInj) return;
+    const basePeaks = getResolvedPeaks(targetInj);
+    const updatedPeaks = basePeaks.map((pk, i) => {
+      if (i !== pkIdx) return pk;
+      const copy = { ...pk };
+      if (field === "compoundName") {
+        copy.compoundName = val;
+      } else if (["tailing", "plates", "height"].includes(field) && val.trim() === "") {
+        (copy as any)[field] = null;
+      } else {
+        (copy as any)[field] = num(val);
+      }
+      if (["rt", "area", "plates"].includes(field) && copy.area > 0 && copy.rt !== null && copy.rt > 0 && copy.plates && copy.plates > 0) {
+        copy.height = Math.round(peakHeight(copy.area, copy.rt, copy.plates));
+      }
+      return copy;
+    });
+
+    const normalized = normalizePeaks(updatedPeaks, updatedPeaks[0]?.compoundName);
+    const nextInjections = [...group.injections];
+    nextInjections[injIdx] = {
+      ...targetInj,
+      rt: normalized[0]?.rt ?? targetInj.rt,
+      area: normalized[0]?.area ?? targetInj.area,
+      height: normalized[0]?.height ?? targetInj.height,
+      peaks: normalized,
+      _trace: undefined,
+    };
+    onUpdateGroup({ ...group, injections: nextInjections });
+  };
 
   return (
     <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden flex flex-col space-y-4 p-4">
@@ -275,7 +386,25 @@ export const GroupEditor: React.FC<GroupEditorProps> = ({
                 (Click any row below to view its chromatogram)
               </span>
             </div>
-            <div className="flex items-center gap-3 font-mono text-[11px] text-slate-700">
+            <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-slate-700">
+              {/* Multi-Content / Peak Mode Switcher */}
+              <div className="flex items-center gap-1 bg-white border border-slate-300 rounded px-1.5 py-0.5 font-sans">
+                <span className="text-[10px] font-semibold text-slate-500 mr-1">Peaks / Contents:</span>
+                {([1, 2, 3] as const).map((cnt) => (
+                  <button
+                    key={cnt}
+                    type="button"
+                    onClick={() => handleSetPeakCount(cnt)}
+                    className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-colors ${
+                      currentPeakCount === cnt
+                        ? "bg-blue-600 text-white shadow-xs"
+                        : "text-slate-600 hover:bg-slate-100"
+                    }`}
+                  >
+                    {cnt} {cnt === 1 ? "Peak" : "Peaks"}
+                  </button>
+                ))}
+              </div>
               <span>RT: <strong className="text-blue-700">{fmt(activeInjection.rt, 3)} min</strong></span>
               <span>Area: <strong className="text-emerald-700">{fmt(activeInjection.area, 0)}</strong></span>
               <span>Height: <strong>{fmt(activeInjection.height, 0)}</strong></span>
@@ -295,6 +424,87 @@ export const GroupEditor: React.FC<GroupEditorProps> = ({
               boxBorder={true}
             />
           </div>
+
+          {/* Inline Multi-Peak Editor for 2-Content or 3-Content Injections */}
+          {activeInjection.peaks && activeInjection.peaks.length > 1 && (
+            <div className="bg-white border border-slate-300 rounded p-2 text-[11px]">
+              <div className="font-semibold text-slate-700 mb-1.5 flex items-center justify-between">
+                <span>Multi-Content Peaks in Row #{activeInjection.no} ({activeInjection.peaks.length} Peaks)</span>
+                <span className="text-[10px] text-slate-400 font-normal">Edit RT, Area, Plates, or Compound label live</span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-[11px] font-mono">
+                  <thead>
+                    <tr className="bg-slate-100 text-slate-600 font-sans border-b border-slate-200">
+                      <th className="py-1 px-1.5 text-left">Peak#</th>
+                      <th className="py-1 px-1.5 text-left">Compound Tag</th>
+                      <th className="py-1 px-1.5 text-right">RT (min)</th>
+                      <th className="py-1 px-1.5 text-right">Area</th>
+                      <th className="py-1 px-1.5 text-right">Height</th>
+                      <th className="py-1 px-1.5 text-right">Tailing</th>
+                      <th className="py-1 px-1.5 text-right">Plates</th>
+                      <th className="py-1 px-1.5 text-right">Area%</th>
+                      <th className="py-1 px-1.5 text-center">Rs</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {activeInjection.peaks.map((pk, pkIdx) => (
+                      <tr key={`edit-pk-${pkIdx}`}>
+                        <td className="py-1 px-1.5 font-sans font-semibold text-slate-500">#{pkIdx + 1}</td>
+                        <td className="py-1 px-1">
+                          <input
+                            type="text"
+                            value={pk.compoundName}
+                            onChange={(e) => handleUpdateSubPeak(selectedInjIndex, pkIdx, "compoundName", e.target.value)}
+                            className="w-24 px-1 py-0.5 bg-slate-50 border border-slate-200 rounded font-sans font-semibold text-slate-800"
+                          />
+                        </td>
+                        <td className="py-1 px-1 text-right">
+                          <input
+                            type="number"
+                            step="0.01"
+                            value={pk.rt ?? ""}
+                            onChange={(e) => handleUpdateSubPeak(selectedInjIndex, pkIdx, "rt", e.target.value)}
+                            className="w-16 text-right px-1 py-0.5 bg-slate-50 border border-slate-200 rounded text-blue-800 font-semibold"
+                          />
+                        </td>
+                        <td className="py-1 px-1 text-right">
+                          <input
+                            type="number"
+                            value={pk.area}
+                            onChange={(e) => handleUpdateSubPeak(selectedInjIndex, pkIdx, "area", e.target.value)}
+                            className="w-22 text-right px-1 py-0.5 bg-slate-50 border border-slate-200 rounded text-slate-900 font-semibold"
+                          />
+                        </td>
+                        <td className="py-1 px-1.5 text-right text-slate-600">{fmt(pk.height, 0)}</td>
+                        <td className="py-1 px-1 text-right">
+                          <input
+                            type="number"
+                            step="0.01"
+                            placeholder="--"
+                            value={pk.tailing ?? ""}
+                            onChange={(e) => handleUpdateSubPeak(selectedInjIndex, pkIdx, "tailing", e.target.value)}
+                            className="w-14 text-right px-1 py-0.5 bg-slate-50 border border-slate-200 rounded"
+                          />
+                        </td>
+                        <td className="py-1 px-1 text-right">
+                          <input
+                            type="number"
+                            placeholder="--"
+                            value={pk.plates ?? ""}
+                            onChange={(e) => handleUpdateSubPeak(selectedInjIndex, pkIdx, "plates", e.target.value)}
+                            className="w-18 text-right px-1 py-0.5 bg-slate-50 border border-slate-200 rounded"
+                          />
+                        </td>
+                        <td className="py-1 px-1.5 text-right text-slate-600">{fmt(pk.areaPct, 2)}%</td>
+                        <td className="py-1 px-1.5 text-center text-slate-600">{pk.resolution || "--"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -521,8 +731,8 @@ export const GroupEditor: React.FC<GroupEditorProps> = ({
               <td className="py-1.5 px-2 text-right">{fmt(heightStats.avg, 0)}</td>
               <td className="py-1.5 px-2 text-right">{fmt(tailingStats.avg, 3)}</td>
               <td className="py-1.5 px-2 text-right">{fmt(platesStats.avg, 0)}</td>
-              <td className="py-1.5 px-2 text-right">0.000</td>
-              <td className="py-1.5 px-1.5 text-center">0.000</td>
+              <td className="py-1.5 px-2 text-right">--</td>
+              <td className="py-1.5 px-1.5 text-center">--</td>
               <td className="py-1.5 px-1.5 text-center">--</td>
               <td></td>
             </tr>
@@ -567,7 +777,7 @@ export const GroupEditor: React.FC<GroupEditorProps> = ({
               <td className="py-1 px-2 text-right">{fmt(heightStats.max, 0)}</td>
               <td className="py-1 px-2 text-right">{fmt(tailingStats.max, 3)}</td>
               <td className="py-1 px-2 text-right">{fmt(platesStats.max, 0)}</td>
-              <td className="py-1 px-2 text-right">100.000</td>
+              <td className="py-1 px-2 text-right">--</td>
               <td className="py-1 px-1.5 text-center">--</td>
               <td className="py-1 px-1.5 text-center">--</td>
               <td></td>
@@ -582,7 +792,7 @@ export const GroupEditor: React.FC<GroupEditorProps> = ({
               <td className="py-1 px-2 text-right">{fmt(heightStats.min, 0)}</td>
               <td className="py-1 px-2 text-right">{fmt(tailingStats.min, 3)}</td>
               <td className="py-1 px-2 text-right">{fmt(platesStats.min, 0)}</td>
-              <td className="py-1 px-2 text-right">100.000</td>
+              <td className="py-1 px-2 text-right">--</td>
               <td className="py-1 px-1.5 text-center">--</td>
               <td className="py-1 px-1.5 text-center">--</td>
               <td></td>
@@ -597,7 +807,7 @@ export const GroupEditor: React.FC<GroupEditorProps> = ({
               <td className="py-1 px-2 text-right">{fmt(heightStats.sd, 0)}</td>
               <td className="py-1 px-2 text-right">{fmt(tailingStats.sd, 3)}</td>
               <td className="py-1 px-2 text-right">{fmt(platesStats.sd, 0)}</td>
-              <td className="py-1 px-2 text-right">0.000</td>
+              <td className="py-1 px-2 text-right">--</td>
               <td className="py-1 px-1.5 text-center">--</td>
               <td className="py-1 px-1.5 text-center">--</td>
               <td></td>
@@ -737,44 +947,52 @@ export const GroupEditor: React.FC<GroupEditorProps> = ({
               </div>
 
               <div className="w-full h-52 bg-slate-900 border border-slate-800 rounded p-2">
-                <svg className="w-full h-full" viewBox="0 0 700 180" preserveAspectRatio="none">
-                  <line x1="40" y1="30" x2="680" y2="30" stroke="#1e293b" strokeDasharray="3,3" />
-                  <line x1="40" y1="80" x2="680" y2="80" stroke="#1e293b" strokeDasharray="3,3" />
-                  <line x1="40" y1="130" x2="680" y2="130" stroke="#1e293b" strokeDasharray="3,3" />
-                  <line x1="40" y1="150" x2="680" y2="150" stroke="#64748b" strokeWidth="1.5" />
-
-                  {group.injections.map((inj, i) => {
+                {(() => {
+                  const maxT = Math.max(runTimeMin, 10);
+                  const traces = group.injections.map((inj, i) => {
                     const colors = ["#60a5fa", "#34d399", "#f472b6", "#fbbf24", "#a78bfa", "#38bdf8", "#f87171"];
-                    const c = colors[i % colors.length];
-                    const hasArea = typeof inj.area === "number" && !isNaN(inj.area) && inj.area > 0;
-                    const isZero =
-                      inj.isNoPeak === true ||
-                      (inj.area !== null && inj.area !== undefined && Number(inj.area) === 0) ||
-                      (!hasArea && /^(blank|placebo|diluent|no[ _-]?peak)$/i.test((inj.sampleName || "").trim()));
-                    if (isZero) return null;
-                    const peakH = Math.min(130, Math.max(30, ((inj.area || 50000) / 70000) * 120));
-                    const maxT = Math.max(runTimeMin, 10);
-                    const safeRtVal = inj.rt || 5.0;
-                    const rtX = 40 + (Math.min(maxT, safeRtVal) / maxT) * 640;
+                    const pts = getFixedTrace(inj, maxT);
+                    return { inj, color: colors[i % colors.length], pts, idx: i };
+                  });
+                  const globalMaxY = Math.max(
+                    100,
+                    ...traces.flatMap((t) => t.pts.map((p) => p[1]))
+                  );
+                  return (
+                    <svg className="w-full h-full" viewBox="0 0 700 180" preserveAspectRatio="none">
+                      <line x1="40" y1="30" x2="680" y2="30" stroke="#1e293b" strokeDasharray="3,3" />
+                      <line x1="40" y1="80" x2="680" y2="80" stroke="#1e293b" strokeDasharray="3,3" />
+                      <line x1="40" y1="130" x2="680" y2="130" stroke="#1e293b" strokeDasharray="3,3" />
+                      <line x1="40" y1="150" x2="680" y2="150" stroke="#64748b" strokeWidth="1.5" />
 
-                    return (
-                      <path
-                        key={inj.id}
-                        d={`M 40 150 Q 75 125 80 150 L ${rtX - 25} 150 Q ${rtX} ${150 - peakH} ${rtX + 25} 150 L 680 150`}
-                        fill="none"
-                        stroke={c}
-                        strokeWidth={i === 0 ? "2.5" : "1.8"}
-                        opacity="0.9"
-                      />
-                    );
-                  })}
+                      {traces.map(({ inj, color, pts, idx }) => {
+                        const d = pts
+                          .map((p, pi) => {
+                            const x = 40 + (Math.min(maxT, p[0]) / maxT) * 640;
+                            const y = 150 - Math.max(0, (p[1] / (globalMaxY * 1.1)) * 128);
+                            return `${pi === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`;
+                          })
+                          .join(" ");
+                        return (
+                          <path
+                            key={inj.id}
+                            d={d}
+                            fill="none"
+                            stroke={color}
+                            strokeWidth={idx === 0 ? "2.2" : "1.5"}
+                            opacity="0.9"
+                          />
+                        );
+                      })}
 
-                  <text x="40" y="168" fill="#94a3b8" fontSize="10" fontFamily="monospace">0.0</text>
-                  <text x="180" y="168" fill="#94a3b8" fontSize="10" fontFamily="monospace">{(runTimeMin * 0.25).toFixed(1)}</text>
-                  <text x="340" y="168" fill="#94a3b8" fontSize="10" fontFamily="monospace">{(runTimeMin * 0.5).toFixed(1)} min</text>
-                  <text x="500" y="168" fill="#94a3b8" fontSize="10" fontFamily="monospace">{(runTimeMin * 0.75).toFixed(1)}</text>
-                  <text x="660" y="168" fill="#94a3b8" fontSize="10" fontFamily="monospace">{runTimeMin.toFixed(1)} min</text>
-                </svg>
+                      <text x="40" y="168" fill="#94a3b8" fontSize="10" fontFamily="monospace">0.0</text>
+                      <text x="180" y="168" fill="#94a3b8" fontSize="10" fontFamily="monospace">{(maxT * 0.25).toFixed(1)}</text>
+                      <text x="340" y="168" fill="#94a3b8" fontSize="10" fontFamily="monospace">{(maxT * 0.5).toFixed(1)} min</text>
+                      <text x="500" y="168" fill="#94a3b8" fontSize="10" fontFamily="monospace">{(maxT * 0.75).toFixed(1)}</text>
+                      <text x="660" y="168" fill="#94a3b8" fontSize="10" fontFamily="monospace">{maxT.toFixed(1)} min</text>
+                    </svg>
+                  );
+                })()}
               </div>
             </div>
           )}

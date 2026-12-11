@@ -37,11 +37,16 @@
 }
 
 /* LabSolutions Report Styling */
+.ls-table {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1px solid #000000;
+}
 .ls-table th,
 .ls-table td {
-  border: 0.5px solid #000000;
-  padding: 1px 3px;
+  border: 1px solid #000000;
   line-height: 1.25;
+  vertical-align: middle;
 }
 
 /* Print Optimization */
@@ -60,7 +65,7 @@
     margin: 0 auto !important;
     width: 210mm !important;
     min-height: 297mm !important;
-    padding: 8mm 10mm !important;
+    padding: 8mm 10mm 16mm 10mm !important;
     page-break-after: always !important;
     page-break-inside: avoid !important;
   }

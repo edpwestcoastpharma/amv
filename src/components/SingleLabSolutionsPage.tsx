@@ -6,6 +6,7 @@ interface SingleLabSolutionsPageProps {
   injection: InjectionData;
   injectionIndex?: number;
   groupName: string;
+  sectionCode?: string;
   fixedSampleId?: string;
   header: ReportHeader;
   runTimeMin?: number;
@@ -57,13 +58,10 @@ export const checkIsDegradation = (name?: string) => {
 
 export const SingleLabSolutionsPage: React.FC<SingleLabSolutionsPageProps> = ({
   injection,
-  injectionIndex = 0,
   groupName,
-  fixedSampleId,
+  sectionCode = "GEN",
   header,
   runTimeMin = 30,
-  pageNum = 1,
-  totalPages = 1,
   scannedLook = false,
 }) => {
   const inj = injection;
@@ -81,14 +79,20 @@ export const SingleLabSolutionsPage: React.FC<SingleLabSolutionsPageProps> = ({
     return { ...inj, isNoPeak: false };
   }, [inj, isZero]);
 
-  const isDegradation = checkIsDegradation(inj.sampleName);
-
-  const compoundName = header.compound || "Cetirizine Oral solution BP";
+  const compoundName = header.compound || "Analyte";
   const detectorName = header.detector && !/205\s*nm/i.test(header.detector) ? header.detector : "";
-  const baseName = "191125";
+  const baseName = header.baseName || "AMV";
 
-  const methodFileName = `${compoundName || "Method"}_Assay_PM.lcm`;
-  const batchFileName = `${baseName}_${compoundName || "Batch"}.lcb`;
+  const cleanBase = (baseName || "AMV")
+    .replace(/^AMV_Report_/i, "")
+    .replace(/_HPLC$/i, "")
+    .replace(/[^a-zA-Z0-9-]+/g, "_")
+    .replace(/_+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 18) || "AMV";
+  const dataFileName = `${cleanBase}_${sectionCode}_${inj.no}.lcd`;
+  const methodFileName = `${(compoundName || "Analyte").slice(0, 28)}_Assay.lcm`;
+  const batchFileName = `${cleanBase}_${sectionCode}.lcb`;
 
   // Vial number: if inj.no is string like "01" parse it as integer
   const vialNum = inj.no ? parseInt(inj.no, 10) || 1 : 1;
@@ -98,7 +102,7 @@ export const SingleLabSolutionsPage: React.FC<SingleLabSolutionsPageProps> = ({
     <div
       data-page-type="single-chrom-report"
       data-injection-id={inj.id}
-      className={`report-page w-full max-w-[210mm] min-h-[296mm] mx-auto p-[10mm_14mm] bg-white text-black shadow-md border border-slate-300 relative select-none font-serif ${
+      className={`report-page w-full max-w-[210mm] min-h-[296mm] mx-auto p-[10mm_12mm_16mm_12mm] bg-white text-black shadow-md border border-slate-300 relative select-none font-serif ${
         scannedLook ? "scanned-paper" : ""
       }`}
       style={{
@@ -108,17 +112,17 @@ export const SingleLabSolutionsPage: React.FC<SingleLabSolutionsPageProps> = ({
       }}
     >
       <div className="space-y-3.5 text-black">
-        {/* TOP HEADER: ONLY WESTCOAST PHARMACEUTICAL WORKS .LTD */}
+        {/* TOP HEADER */}
         <div className="text-center border-b border-black pb-2 mb-3">
           <div className="text-[16px] font-bold tracking-tight text-black font-serif uppercase">
-            {header.company || "WESTCOAST PHARMACEUTICAL WORKS .LTD"}
+            {header.company || "WESTCOAST PHARMACEUTICAL WORKS LTD."}
           </div>
         </div>
 
-        {/* SECTION 1: Sample Information - Exact match to uploaded image */}
+        {/* SECTION 1: Sample Information */}
         <div>
           <div className="text-center font-bold text-[13.5px] mb-2 text-black">
-            Sample Information
+            Sample Information — {groupName}
           </div>
 
           <div className="text-[11.5px] leading-[1.65] text-black pl-1">
@@ -131,12 +135,12 @@ export const SingleLabSolutionsPage: React.FC<SingleLabSolutionsPageProps> = ({
               <span className="text-black">: {sampleId}</span>
             </div>
             <div className="flex">
-              <span className="w-36 flex-shrink-0 text-black">Tray#</span>
-              <span className="text-black">: 1</span>
+              <span className="w-36 flex-shrink-0 text-black">Data File</span>
+              <span className="text-black font-mono text-[11px]">: {dataFileName}</span>
             </div>
             <div className="flex">
-              <span className="w-36 flex-shrink-0 text-black">Vial#</span>
-              <span className="text-black">: {vialNum}</span>
+              <span className="w-36 flex-shrink-0 text-black">Tray# / Vial#</span>
+              <span className="text-black">: 1 / {vialNum}</span>
             </div>
             <div className="flex">
               <span className="w-36 flex-shrink-0 text-black">Method File</span>
@@ -168,7 +172,7 @@ export const SingleLabSolutionsPage: React.FC<SingleLabSolutionsPageProps> = ({
           </div>
         </div>
 
-        {/* SECTION 3: Peak Table - Pure Black & White, No Grey */}
+        {/* SECTION 3: Peak Table - Pure Black & White, Crisp Alignment */}
         <div className="pt-2 text-[11px]">
           <div className="text-center font-bold text-[14px] mb-2 text-black">
             Peak Table
@@ -179,87 +183,134 @@ export const SingleLabSolutionsPage: React.FC<SingleLabSolutionsPageProps> = ({
             {detectorName ? <span className="font-normal text-[10.5px]">{detectorName}</span> : null}
           </div>
 
-          <table
-            className="w-full border-collapse text-[10px] bg-white text-black"
-            style={{ border: "1px solid black" }}
-          >
+          <table className="ls-table w-full table-fixed border-collapse text-[9.5px] bg-white text-black font-sans">
+            <colgroup>
+              <col style={{ width: "6%" }} />
+              <col style={{ width: "9%" }} />
+              <col style={{ width: "10%" }} />
+              <col style={{ width: "9%" }} />
+              <col style={{ width: "8%" }} />
+              <col style={{ width: "10%" }} />
+              <col style={{ width: "9%" }} />
+              <col style={{ width: "9%" }} />
+              <col style={{ width: "8%" }} />
+              <col style={{ width: "22%" }} />
+            </colgroup>
             <thead>
-              <tr className="bg-white text-black font-bold">
-                <th style={{ border: "1px solid black" }} className="px-2 py-1 text-center font-bold bg-white">Peak#</th>
-                <th style={{ border: "1px solid black" }} className="px-2 py-1 text-right font-bold bg-white">Ret. Time</th>
-                <th style={{ border: "1px solid black" }} className="px-2 py-1 text-right font-bold bg-white">Area</th>
-                <th style={{ border: "1px solid black" }} className="px-2 py-1 text-right font-bold bg-white">Height</th>
-                <th style={{ border: "1px solid black" }} className="px-2 py-1 text-right font-bold bg-white">Area %</th>
-                <th style={{ border: "1px solid black" }} className="px-2 py-1 text-right font-bold bg-white">Theoretical Plate</th>
-                <th style={{ border: "1px solid black" }} className="px-2 py-1 text-right font-bold bg-white">Tailing Factor</th>
-                <th style={{ border: "1px solid black" }} className="px-2 py-1 text-right font-bold bg-white">Resolution</th>
-                <th style={{ border: "1px solid black" }} className="px-2 py-1 text-left font-bold bg-white">Compound Name</th>
+              <tr className="bg-slate-50 text-black font-bold">
+                <th className="px-1 py-1 text-center">Peak#</th>
+                <th className="px-1 py-1 text-right">Ret.<br/>Time</th>
+                <th className="px-1 py-1 text-right">Area</th>
+                <th className="px-1 py-1 text-right">Height</th>
+                <th className="px-1 py-1 text-right">Area %</th>
+                <th className="px-1 py-1 text-right">Theoretical<br/>Plate</th>
+                <th className="px-1 py-1 text-right">Tailing<br/>Factor</th>
+                <th className="px-1 py-1 text-center">Res.<br/>(USP)</th>
+                <th className="px-1 py-1 text-center">RRT</th>
+                <th className="px-1.5 py-1 text-left">Compound Name</th>
               </tr>
             </thead>
-            <tbody className="bg-white text-black">
+            <tbody className="bg-white text-black font-mono tabular-nums">
               {isZero ? (
                 <tr className="bg-white">
-                  <td style={{ border: "1px solid black" }} className="text-center px-2 py-1 bg-white">1</td>
-                  <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 bg-white">--</td>
-                  <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 bg-white">0</td>
-                  <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 bg-white">0</td>
-                  <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 bg-white">0.000</td>
-                  <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 bg-white">--</td>
-                  <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 bg-white">--</td>
-                  <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 bg-white">--</td>
-                  <td style={{ border: "1px solid black" }} className="text-left px-2 py-1 bg-white font-medium">No Peak</td>
+                  <td className="text-center px-1 py-1">1</td>
+                  <td className="text-right px-1 py-1">--</td>
+                  <td className="text-right px-1 py-1">0</td>
+                  <td className="text-right px-1 py-1">0</td>
+                  <td className="text-right px-1 py-1">0.000</td>
+                  <td className="text-right px-1 py-1">--</td>
+                  <td className="text-right px-1 py-1">--</td>
+                  <td className="text-center px-1 py-1">--</td>
+                  <td className="text-center px-1 py-1">--</td>
+                  <td className="text-left px-1.5 py-1 font-sans font-medium break-words">{inj.statusText || "Not detected at analyte RT"}</td>
                 </tr>
+              ) : inj.peaks && inj.peaks.length > 1 ? (
+                inj.peaks.map((pk, pkIdx) => (
+                  <tr key={`pk-row-${pkIdx}`} className="bg-white">
+                    <td className="text-center px-1 py-1">{pkIdx + 1}</td>
+                    <td className="text-right px-1 py-1">{pk.rt !== null && pk.rt !== undefined && pk.rt > 0 ? pk.rt.toFixed(3) : "--"}</td>
+                    <td className="text-right px-1 py-1 font-semibold">{Math.round(pk.area)}</td>
+                    <td className="text-right px-1 py-1">{pk.height !== null && pk.height !== undefined ? Math.round(pk.height) : "--"}</td>
+                    <td className="text-right px-1 py-1">{pk.areaPct !== null && pk.areaPct !== undefined ? pk.areaPct.toFixed(3) : "--"}</td>
+                    <td className="text-right px-1 py-1">{pk.plates ?? "--"}</td>
+                    <td className="text-right px-1 py-1">{pk.tailing !== null && pk.tailing !== undefined ? pk.tailing.toFixed(3) : "--"}</td>
+                    <td className="text-center px-1 py-1">{pk.resolution || "--"}</td>
+                    <td className="text-center px-1 py-1">{pk.rrt || (pk.rt && pk.rt > 0 ? "1.000" : "--")}</td>
+                    <td className="text-left px-1.5 py-1 font-sans break-words">{pk.compoundName || compoundName}</td>
+                  </tr>
+                ))
               ) : inj.degradantInfo ? (
                 <>
                   <tr className="bg-white">
-                    <td style={{ border: "1px solid black" }} className="text-center px-2 py-1 bg-white">1</td>
-                    <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 bg-white">{inj.degradantInfo.degradantRt.toFixed(3)}</td>
-                    <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 font-semibold bg-white">{Math.round(inj.degradantInfo.degradantArea)}</td>
-                    <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 bg-white">{Math.round(inj.degradantInfo.degradantHeight)}</td>
-                    <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 bg-white">{(100 - inj.degradantInfo.remainingPct).toFixed(3)}</td>
-                    <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 bg-white">{inj.degradantInfo.degradantPlates || "--"}</td>
-                    <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 bg-white">{inj.degradantInfo.degradantTailing ? inj.degradantInfo.degradantTailing.toFixed(3) : "1.080"}</td>
-                    <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 bg-white">{inj.degradantInfo.resolution || "3.450"}</td>
-                    <td style={{ border: "1px solid black" }} className="text-left px-2 py-1 bg-white">Degradant (RRT {inj.degradantInfo.degradantRrt.toFixed(3)})</td>
+                    <td className="text-center px-1 py-1">1</td>
+                    <td className="text-right px-1 py-1">{inj.degradantInfo.degradantRt.toFixed(3)}</td>
+                    <td className="text-right px-1 py-1 font-semibold">{Math.round(inj.degradantInfo.degradantArea)}</td>
+                    <td className="text-right px-1 py-1">{Math.round(inj.degradantInfo.degradantHeight)}</td>
+                    <td className="text-right px-1 py-1">{(100 - inj.degradantInfo.remainingPct).toFixed(3)}</td>
+                    <td className="text-right px-1 py-1">{inj.degradantInfo.degradantPlates || "--"}</td>
+                    <td className="text-right px-1 py-1">{inj.degradantInfo.degradantTailing ? inj.degradantInfo.degradantTailing.toFixed(3) : "--"}</td>
+                    <td className="text-center px-1 py-1">{inj.degradantInfo.resolution || "--"}</td>
+                    <td className="text-center px-1 py-1">{inj.degradantInfo.degradantRrt.toFixed(3)}</td>
+                    <td className="text-left px-1.5 py-1 font-sans break-words">Degradant (RRT {inj.degradantInfo.degradantRrt.toFixed(3)})</td>
                   </tr>
                   <tr className="bg-white">
-                    <td style={{ border: "1px solid black" }} className="text-center px-2 py-1 bg-white">2</td>
-                    <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 bg-white">{inj.rt ? inj.rt.toFixed(3) : "--"}</td>
-                    <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 font-semibold bg-white">{inj.area !== null ? Math.round(inj.area) : "--"}</td>
-                    <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 bg-white">{inj.height !== null ? Math.round(inj.height) : "--"}</td>
-                    <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 bg-white">{inj.degradantInfo.remainingPct.toFixed(3)}</td>
-                    <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 bg-white">{inj.plates || "--"}</td>
-                    <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 bg-white">{inj.tailing ? inj.tailing.toFixed(3) : "--"}</td>
-                    <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 bg-white">--</td>
-                    <td style={{ border: "1px solid black" }} className="text-left px-2 py-1 bg-white">{compoundName}</td>
+                    <td className="text-center px-1 py-1">2</td>
+                    <td className="text-right px-1 py-1">{inj.rt ? inj.rt.toFixed(3) : "--"}</td>
+                    <td className="text-right px-1 py-1 font-semibold">{inj.area !== null ? Math.round(inj.area) : "--"}</td>
+                    <td className="text-right px-1 py-1">{inj.height !== null && inj.height !== undefined ? Math.round(inj.height) : "--"}</td>
+                    <td className="text-right px-1 py-1">{inj.degradantInfo.remainingPct.toFixed(3)}</td>
+                    <td className="text-right px-1 py-1">{inj.plates ?? "--"}</td>
+                    <td className="text-right px-1 py-1">{inj.tailing !== null && inj.tailing !== undefined ? inj.tailing.toFixed(3) : "--"}</td>
+                    <td className="text-center px-1 py-1">--</td>
+                    <td className="text-center px-1 py-1">1.000</td>
+                    <td className="text-left px-1.5 py-1 font-sans break-words">{compoundName}</td>
                   </tr>
                 </>
               ) : (
                 <tr className="bg-white">
-                  <td style={{ border: "1px solid black" }} className="text-center px-2 py-1 bg-white">1</td>
-                  <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 bg-white">{inj.rt ? inj.rt.toFixed(3) : "--"}</td>
-                  <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 font-semibold bg-white">{inj.area !== null ? Math.round(inj.area) : "--"}</td>
-                  <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 bg-white">{inj.height !== null ? Math.round(inj.height) : "--"}</td>
-                  <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 bg-white">{inj.areaPct !== undefined && inj.areaPct !== null ? inj.areaPct.toFixed(3) : "100.000"}</td>
-                  <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 bg-white">{inj.plates || "--"}</td>
-                  <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 bg-white">{inj.tailing ? inj.tailing.toFixed(3) : "--"}</td>
-                  <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 bg-white">{inj.resolution || "--"}</td>
-                  <td style={{ border: "1px solid black" }} className="text-left px-2 py-1 bg-white">{compoundName}</td>
+                  <td className="text-center px-1 py-1">1</td>
+                  <td className="text-right px-1 py-1">{inj.rt && inj.rt > 0 ? inj.rt.toFixed(3) : "--"}</td>
+                  <td className="text-right px-1 py-1 font-semibold">{inj.area !== null ? Math.round(inj.area) : "--"}</td>
+                  <td className="text-right px-1 py-1">{inj.height !== null && inj.height !== undefined ? Math.round(inj.height) : "--"}</td>
+                  <td className="text-right px-1 py-1">{inj.areaPct !== undefined && inj.areaPct !== null ? inj.areaPct.toFixed(3) : "100.000"}</td>
+                  <td className="text-right px-1 py-1">{inj.plates ?? "--"}</td>
+                  <td className="text-right px-1 py-1">{inj.tailing !== null && inj.tailing !== undefined ? inj.tailing.toFixed(3) : "--"}</td>
+                  <td className="text-center px-1 py-1">{inj.resolution || "--"}</td>
+                  <td className="text-center px-1 py-1">{inj.rrt || (inj.rt && inj.rt > 0 ? "1.000" : "--")}</td>
+                  <td className="text-left px-1.5 py-1 font-sans break-words">{compoundName}</td>
                 </tr>
               )}
             </tbody>
-            <tfoot className="bg-white">
-              <tr className="bg-white font-bold text-black">
-                <td style={{ border: "1px solid black" }} className="text-center px-2 py-1 font-bold bg-white">Total</td>
-                <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 bg-white"></td>
-                <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 font-bold bg-white">
-                  {isZero ? 0 : inj.degradantInfo ? Math.round(inj.degradantInfo.degradantArea + (inj.area || 0)) : (inj.area !== null ? Math.round(inj.area) : "--")}
+            <tfoot className="bg-slate-50/70 font-mono tabular-nums">
+              <tr className="font-bold text-black">
+                <td className="text-center px-1 py-1 font-sans font-bold">Total</td>
+                <td className="text-right px-1 py-1"></td>
+                <td className="text-right px-1 py-1 font-bold">
+                  {isZero
+                    ? 0
+                    : inj.peaks && inj.peaks.length > 1
+                    ? Math.round(inj.peaks.reduce((s, p) => s + (p.area || 0), 0))
+                    : inj.degradantInfo
+                    ? Math.round(inj.degradantInfo.degradantArea + (inj.area || 0))
+                    : inj.area !== null
+                    ? Math.round(inj.area)
+                    : "--"}
                 </td>
-                <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 font-bold bg-white">
-                  {isZero ? 0 : inj.degradantInfo ? Math.round(inj.degradantInfo.degradantHeight + (inj.height || 0)) : (inj.height !== null ? Math.round(inj.height) : "--")}
+                <td className="text-right px-1 py-1 font-bold">
+                  {isZero
+                    ? 0
+                    : inj.peaks && inj.peaks.length > 1
+                    ? inj.peaks.some((p) => p.height !== null && p.height !== undefined)
+                      ? Math.round(inj.peaks.reduce((s, p) => s + (p.height || 0), 0))
+                      : "--"
+                    : inj.degradantInfo
+                    ? Math.round(inj.degradantInfo.degradantHeight + (inj.height || 0))
+                    : inj.height !== null && inj.height !== undefined
+                    ? Math.round(inj.height)
+                    : "--"}
                 </td>
-                <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 font-bold bg-white">{isZero ? "0.000" : "100.000"}</td>
-                <td style={{ border: "1px solid black" }} className="text-right px-2 py-1 bg-white" colSpan={4}></td>
+                <td className="text-right px-1 py-1 font-bold">{isZero ? "0.000" : "100.000"}</td>
+                <td className="text-right px-1 py-1" colSpan={5}></td>
               </tr>
             </tfoot>
           </table>

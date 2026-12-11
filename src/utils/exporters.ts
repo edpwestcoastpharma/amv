@@ -36,17 +36,20 @@ export function exportCSV(group: GroupData) {
     );
   });
 
-  const rtS = stats(group.injections.map((i) => i.rt));
-  const arS = stats(group.injections.map((i) => i.area));
-  const htS = stats(group.injections.map((i) => i.height));
-  const tfS = stats(group.injections.map((i) => i.tailing));
-  const plS = stats(group.injections.map((i) => i.plates));
+  const statsInjections = group.injections.filter(
+    (i) => i.area !== null && i.area !== undefined && Number(i.area) > 0 && i.rt !== null && i.rt !== undefined && Number(i.rt) > 0 && !i.isNoPeak
+  );
+  const rtS = stats(statsInjections.map((i) => i.rt));
+  const arS = stats(statsInjections.map((i) => i.area));
+  const htS = stats(statsInjections.map((i) => i.height));
+  const tfS = stats(statsInjections.map((i) => i.tailing));
+  const plS = stats(statsInjections.map((i) => i.plates));
 
-  lines.push(`Average,,${fmt(rtS.avg, 3)},${fmt(arS.avg, 0)},${fmt(htS.avg, 0)},${fmt(tfS.avg, 3)},${fmt(plS.avg, 0)},0.000,0.000,--`);
+  lines.push(`Average,,${fmt(rtS.avg, 3)},${fmt(arS.avg, 0)},${fmt(htS.avg, 0)},${fmt(tfS.avg, 3)},${fmt(plS.avg, 0)},--,--,--`);
   lines.push(`%RSD,,${fmt(rtS.rsd, 3)},${fmt(arS.rsd, 3)},${fmt(htS.rsd, 3)},${fmt(tfS.rsd, 3)},${fmt(plS.rsd, 3)},--,--,--`);
-  lines.push(`Maximum,,${fmt(rtS.max, 3)},${fmt(arS.max, 0)},${fmt(htS.max, 0)},${fmt(tfS.max, 3)},${fmt(plS.max, 0)},100.000,--,--`);
-  lines.push(`Minimum,,${fmt(rtS.min, 3)},${fmt(arS.min, 0)},${fmt(htS.min, 0)},${fmt(tfS.min, 3)},${fmt(plS.min, 0)},100.000,--,--`);
-  lines.push(`Standard Deviation,,${fmt(rtS.sd, 3)},${fmt(arS.sd, 0)},${fmt(htS.sd, 0)},${fmt(tfS.sd, 3)},${fmt(plS.sd, 0)},0.000,--,--`);
+  lines.push(`Maximum,,${fmt(rtS.max, 3)},${fmt(arS.max, 0)},${fmt(htS.max, 0)},${fmt(tfS.max, 3)},${fmt(plS.max, 0)},--,--,--`);
+  lines.push(`Minimum,,${fmt(rtS.min, 3)},${fmt(arS.min, 0)},${fmt(htS.min, 0)},${fmt(tfS.min, 3)},${fmt(plS.min, 0)},--,--,--`);
+  lines.push(`Standard Deviation,,${fmt(rtS.sd, 3)},${fmt(arS.sd, 0)},${fmt(htS.sd, 0)},${fmt(tfS.sd, 3)},${fmt(plS.sd, 0)},--,--,--`);
 
   const blob = new Blob(["\ufeff" + lines.join("\n")], {
     type: "text/csv;charset=utf-8;",
@@ -228,32 +231,52 @@ export function exportExcel(groups: GroupData[], header: ReportHeader) {
     ];
 
     g.injections.forEach((inj) => {
-      rows.push([
-        inj.no,
-        inj.sampleName || "",
-        inj.rt,
-        inj.area,
-        inj.height,
-        inj.tailing,
-        inj.plates,
-        inj.areaPct,
-        inj.resolution || "--",
-        inj.rrt || "--",
-      ]);
+      if (inj.peaks && inj.peaks.length > 1 && !inj.isNoPeak) {
+        inj.peaks.forEach((pk) => {
+          rows.push([
+            inj.no,
+            `${pk.sampleName || inj.sampleName || ""} [${pk.compoundName}]`,
+            pk.rt,
+            pk.area,
+            pk.height ?? null,
+            pk.tailing ?? null,
+            pk.plates ?? null,
+            pk.areaPct ?? inj.areaPct,
+            pk.resolution || "--",
+            pk.rrt || "1.000",
+          ]);
+        });
+      } else {
+        rows.push([
+          inj.no,
+          inj.sampleName || "",
+          inj.rt,
+          inj.area,
+          inj.height,
+          inj.tailing,
+          inj.plates,
+          inj.areaPct,
+          inj.resolution || "--",
+          inj.rrt || "--",
+        ]);
+      }
     });
 
-    const rtS = stats(g.injections.map((i) => i.rt));
-    const arS = stats(g.injections.map((i) => i.area));
-    const htS = stats(g.injections.map((i) => i.height));
-    const tfS = stats(g.injections.map((i) => i.tailing));
-    const plS = stats(g.injections.map((i) => i.plates));
+    const statsInjections = g.injections.filter(
+      (i) => i.area !== null && i.area !== undefined && Number(i.area) > 0 && i.rt !== null && i.rt !== undefined && Number(i.rt) > 0 && !i.isNoPeak
+    );
+    const rtS = stats(statsInjections.map((i) => i.rt));
+    const arS = stats(statsInjections.map((i) => i.area));
+    const htS = stats(statsInjections.map((i) => i.height));
+    const tfS = stats(statsInjections.map((i) => i.tailing));
+    const plS = stats(statsInjections.map((i) => i.plates));
 
     rows.push([]);
-    rows.push(["Average", "", rtS.avg, arS.avg, htS.avg, tfS.avg, plS.avg, 0, 0, "--"]);
+    rows.push(["Average", "", rtS.avg, arS.avg, htS.avg, tfS.avg, plS.avg, "--", "--", "--"]);
     rows.push(["%RSD", "", rtS.rsd, arS.rsd, htS.rsd, tfS.rsd, plS.rsd, "--", "--", "--"]);
-    rows.push(["Maximum", "", rtS.max, arS.max, htS.max, tfS.max, plS.max, 100, "--", "--"]);
-    rows.push(["Minimum", "", rtS.min, arS.min, htS.min, tfS.min, plS.min, 100, "--", "--"]);
-    rows.push(["Standard Deviation", "", rtS.sd, arS.sd, htS.sd, tfS.sd, plS.sd, 0, "--", "--"]);
+    rows.push(["Maximum", "", rtS.max, arS.max, htS.max, tfS.max, plS.max, "--", "--", "--"]);
+    rows.push(["Minimum", "", rtS.min, arS.min, htS.min, tfS.min, plS.min, "--", "--", "--"]);
+    rows.push(["Standard Deviation", "", rtS.sd, arS.sd, htS.sd, tfS.sd, plS.sd, "--", "--", "--"]);
 
     const groupNameStr = g?.name || "Sheet";
     sheets.push({
@@ -355,7 +378,7 @@ export function exportWord(reportHtml: string, compound: string) {
     ".w-40 { width: 160px !important; } .w-full { width: 100% !important; }" +
     ".w-1\\/3 { width: 33.333% !important; } .w-2\\/3 { width: 66.666% !important; }" +
     /* Specific overrides */
-    "table.ls td, table.ls th { border:0.5pt solid #000; font-family:Arial,sans-serif; font-size:7.5pt !important; padding: 2px 4px !important; }" +
+    "table.ls td, table.ls th, table.ls-table td, table.ls-table th { border:1px solid #000 !important; font-family:Arial,sans-serif; font-size:7.5pt !important; padding: 2px 3px !important; }" +
     "table.ls td.n { text-align:right; } table.ls td.c { text-align:center; }" +
     ".rep-co { text-align:center; font-weight:bold; } .rep-co .l1 { font-size:13pt; } .rep-co .l2 { font-size:11pt; font-weight:normal; }" +
     ".det-head,.cmp-head { font-family:Arial,sans-serif; font-size:9pt; } .sec-title { text-align:center; font-size:10pt; }" +
@@ -445,9 +468,9 @@ export async function generateDirectPDF(
   const pdfHeight = 297; // A4 height mm
   let completedPages = 0;
 
-  // Optimized batch concurrency (3 parallel renders for multi-core throughput)
+  // Optimized batch concurrency
   const batchSize = Math.max(1, options?.concurrency || 3);
-  const renderScale = options?.scale || 1.0; // 1.0 provides exact crisp 1:1 pixel rendering at 3x the speed
+  const renderScale = options?.scale || 1.75;
 
   for (let i = 0; i < totalPages; i += batchSize) {
     if (options?.signal?.aborted) {
@@ -483,7 +506,11 @@ export async function generateDirectPDF(
             removeContainer: true,
             ignoreElements: (el) => el.classList?.contains("no-print"),
           });
-          return canvas.toDataURL("image/jpeg", 0.75);
+          return {
+            dataUrl: canvas.toDataURL("image/jpeg", 0.9),
+            w: canvas.width,
+            h: canvas.height,
+          };
         } catch (err) {
           console.warn("Error rendering page element:", err);
           return null;
@@ -495,13 +522,21 @@ export async function generateDirectPDF(
       throw new Error("PDF generation was cancelled.");
     }
 
-    // Append rendered page images to jsPDF document in strict order
-    for (const imgData of renderedImages) {
-      if (imgData) {
+    // Append rendered page images to jsPDF document in strict order without squishing
+    for (const rendered of renderedImages) {
+      if (rendered) {
         if (completedPages > 0) {
           pdf.addPage("a4", "portrait");
         }
-        pdf.addImage(imgData, "JPEG", 0, 0, pdfWidth, pdfHeight, undefined, "FAST");
+        const naturalHeightMm = (rendered.h * pdfWidth) / Math.max(1, rendered.w);
+        if (naturalHeightMm <= pdfHeight) {
+          pdf.addImage(rendered.dataUrl, "JPEG", 0, 0, pdfWidth, naturalHeightMm, undefined, "FAST");
+        } else {
+          const fitScale = pdfHeight / naturalHeightMm;
+          const drawW = pdfWidth * fitScale;
+          const drawX = (pdfWidth - drawW) / 2;
+          pdf.addImage(rendered.dataUrl, "JPEG", drawX, 0, drawW, pdfHeight, undefined, "FAST");
+        }
       }
       completedPages++;
       if (onProgress) {

@@ -1,6 +1,6 @@
 import React from "react";
 import { InjectionData } from "../types";
-import { fmt, getFixedTrace } from "../utils/calculations";
+import { fmt, getFixedTrace, getPeakRenderHeight, getResolvedPeaks } from "../utils/calculations";
 
 interface ChromatogramSvgProps {
   injection: InjectionData;
@@ -11,92 +11,159 @@ interface ChromatogramSvgProps {
   small?: boolean;
   runTimeMin?: number;
   boxBorder?: boolean;
+  sectionYMax?: number;
+}
+
+function formatPeakLabel(raw: string | undefined, fallbackCompound: string): string {
+  if (raw && raw.trim()) {
+    const cleaned = raw
+      .trim()
+      .replace(
+        /\s*(oral\s+solution|tablets?|capsules?|injection|suspension|syrup|cream|ointment|gel|besylate|medoxomil|bp|usp|ep|ip|pm).*$/i,
+        ""
+      )
+      .trim();
+    return cleaned || raw.trim();
+  }
+  const src = fallbackCompound || "COMPOUND";
+  const cleaned = src
+    .replace(
+      /\s*(oral\s+solution|tablets?|capsules?|injection|suspension|syrup|cream|ointment|gel|besylate|medoxomil|bp|usp|ep|ip|pm).*$/i,
+      ""
+    )
+    .trim();
+  return cleaned || src;
+}
+
+function getNiceXTicks(x1: number, small: boolean): number[] {
+  if (x1 <= 12) {
+    const step = small ? 2 : 1;
+    const ticks: number[] = [];
+    for (let v = 0; v <= x1 + 1e-6; v += step) ticks.push(Number(v.toFixed(1)));
+    if (ticks[ticks.length - 1] < x1) ticks.push(Math.round(x1));
+    return ticks;
+  }
+  if (x1 <= 20) {
+    const step = 2.5;
+    const ticks: number[] = [];
+    for (let v = 0; v <= x1 + 1e-6; v += step) ticks.push(Number(v.toFixed(1)));
+    return ticks;
+  }
+  if (x1 <= 35) {
+    const step = 5;
+    const ticks: number[] = [];
+    for (let v = 0; v <= x1 + 1e-6; v += step) ticks.push(Math.round(v));
+    if (ticks[ticks.length - 1] < x1) ticks.push(Math.round(x1));
+    return ticks;
+  }
+  const numIntervals = 6;
+  const step = x1 / numIntervals;
+  return Array.from({ length: numIntervals + 1 }, (_, i) => {
+    const raw = i * step;
+    return Number(raw.toFixed(1)) % 1 === 0 ? Math.round(raw) : Number(raw.toFixed(1));
+  });
 }
 
 export const ChromatogramSvg: React.FC<ChromatogramSvgProps> = ({
   injection,
   compound = "",
-  detector = "",
   width = 360,
   height = 180,
   small = false,
   runTimeMin = 30,
   boxBorder = true,
+  sectionYMax,
 }) => {
-  const hasArea =
-    injection.area !== null &&
-    injection.area !== undefined &&
-    !isNaN(Number(injection.area)) &&
-    Number(injection.area) > 0;
-
-  const isZeroArea =
-    injection.isNoPeak === true ||
-    (injection.area !== null && injection.area !== undefined && Number(injection.area) === 0) ||
-    (!hasArea && /^(blank|placebo|diluent|no[ _-]?peak)$/i.test((injection.sampleName || "").trim()));
+  const activePeaks = React.useMemo(() => getResolvedPeaks(injection), [injection]);
+  const isZeroArea = activePeaks.length === 0;
 
   const safeRt =
-    injection.rt !== null &&
-    injection.rt !== undefined &&
-    !isNaN(Number(injection.rt)) &&
-    Number(injection.rt) > 0
+    activePeaks.length > 0
+      ? activePeaks[activePeaks.length - 1].renderRt &&
+        (activePeaks[activePeaks.length - 1].renderRt as number) > 0.5
+        ? (activePeaks[activePeaks.length - 1].renderRt as number)
+        : activePeaks[activePeaks.length - 1].rt &&
+          (activePeaks[activePeaks.length - 1].rt as number) > 0.5
+        ? (activePeaks[activePeaks.length - 1].rt as number)
+        : 5.0
+      : injection.renderRt && Number(injection.renderRt) > 0.5
+      ? Number(injection.renderRt)
+      : injection.rt && Number(injection.rt) > 0.5
       ? Number(injection.rt)
-      : 4.81;
+      : 5.0;
 
-  // Ensure runTimeMin is a positive number and covers the retention time safely
+  // Ensure runTimeMin is a positive number and covers all peaks cleanly with at least 12 min
   const parsedRunTime =
     typeof runTimeMin === "number" && !isNaN(runTimeMin) && runTimeMin > 0
       ? runTimeMin
       : 30;
-  const x1 = Math.max(parsedRunTime, Math.ceil(safeRt * 1.3), 10);
+  const maxPeakRt = activePeaks.reduce(
+    (mx, p) =>
+      Math.max(
+        mx,
+        p.renderRt && p.renderRt > 0.5 ? p.renderRt : p.rt && p.rt > 0.5 ? p.rt : safeRt
+      ),
+    safeRt
+  );
+  const x1 = Math.max(parsedRunTime, Math.ceil(maxPeakRt * 1.25), 12);
   const x0 = 0;
 
-  const numIntervals = 6;
-  const step = (x1 - x0) / numIntervals;
-  const xt = Array.from({ length: numIntervals + 1 }, (_, i) => {
-    const raw = x0 + i * step;
-    return Number(raw.toFixed(1)) % 1 === 0 ? Math.round(raw) : Number(raw.toFixed(1));
-  });
-
-  const pts = getFixedTrace(injection, x1);
+  const xt = React.useMemo(() => getNiceXTicks(x1, small), [x1, small]);
+  const pts = React.useMemo(() => getFixedTrace(injection, x1), [injection, x1]);
 
   const m = {
     l: 52, // margin for large numbers including negative e.g. -50,000
     r: 14,
     t: small ? 14 : 16,
-    b: 24,
+    b: 28,
   };
   const pw = Math.max(10, width - m.l - m.r);
   const ph = Math.max(10, height - m.t - m.b);
 
-  // Rule E1: y_max = nice_ceil(max_height_in_that_section * 1.25)
-  // Gridlines / ticks at: -y_max/4, 0, y_max/4, y_max/2, 3y_max/4, y_max
+  // Section unified or per-peak Y-scale calculation
   const maxPt = pts.reduce((max, p) => (p[1] > max[1] ? p : max), [safeRt, 0.1]);
-  let peakVal = !isNaN(maxPt[1]) && maxPt[1] > 0 ? maxPt[1] : 100;
+  const peakVal = !isNaN(maxPt[1]) && maxPt[1] > 0 ? maxPt[1] : 100;
 
   let y1: number;
   let y0: number;
   let yt: number[];
 
   if (isZeroArea) {
-    y1 = 100;
-    y0 = 0;
-    yt = [0, 20, 40, 60, 80, 100];
+    const zMax = sectionYMax && sectionYMax > 0 ? sectionYMax : 100;
+    y1 = zMax;
+    y0 = sectionYMax && sectionYMax > 0 ? -0.25 * zMax : 0;
+    yt =
+      sectionYMax && sectionYMax > 0
+        ? [
+            -0.25 * zMax,
+            0,
+            0.25 * zMax,
+            0.5 * zMax,
+            0.75 * zMax,
+            zMax,
+          ]
+        : [0, 20, 40, 60, 80, 100];
   } else {
-    const rawMax = peakVal * 1.25;
-    const exponent = Math.floor(Math.log10(Math.max(1, rawMax)));
-    const fraction = rawMax / Math.pow(10, exponent);
-    let niceFraction = 10;
-    if (fraction <= 1.0) niceFraction = 1.0;
-    else if (fraction <= 1.2) niceFraction = 1.2;
-    else if (fraction <= 1.5) niceFraction = 1.5;
-    else if (fraction <= 2.0) niceFraction = 2.0;
-    else if (fraction <= 2.5) niceFraction = 2.5;
-    else if (fraction <= 3.0) niceFraction = 3.0;
-    else if (fraction <= 4.0) niceFraction = 4.0;
-    else if (fraction <= 5.0) niceFraction = 5.0;
-    else if (fraction <= 6.0) niceFraction = 6.0;
-    else if (fraction <= 8.0) niceFraction = 8.0;
-    const niceMax = Math.max(10, niceFraction * Math.pow(10, exponent));
+    let niceMax: number;
+    if (sectionYMax && sectionYMax > 0) {
+      niceMax = sectionYMax;
+    } else {
+      const rawMax = peakVal * 1.25;
+      const exponent = Math.floor(Math.log10(Math.max(1, rawMax)));
+      const fraction = rawMax / Math.pow(10, exponent);
+      let niceFraction = 10;
+      if (fraction <= 1.0) niceFraction = 1.0;
+      else if (fraction <= 1.2) niceFraction = 1.2;
+      else if (fraction <= 1.5) niceFraction = 1.5;
+      else if (fraction <= 2.0) niceFraction = 2.0;
+      else if (fraction <= 2.5) niceFraction = 2.5;
+      else if (fraction <= 3.0) niceFraction = 3.0;
+      else if (fraction <= 4.0) niceFraction = 4.0;
+      else if (fraction <= 5.0) niceFraction = 5.0;
+      else if (fraction <= 6.0) niceFraction = 6.0;
+      else if (fraction <= 8.0) niceFraction = 8.0;
+      niceMax = Math.max(10, niceFraction * Math.pow(10, exponent));
+    }
 
     y1 = niceMax;
     y0 = -0.25 * niceMax;
@@ -125,10 +192,8 @@ export const ChromatogramSvg: React.FC<ChromatogramSvgProps> = ({
   };
 
   const fs = small ? 7.8 : 8.5;
-  // Valid points from getFixedTrace (full Gaussian curve for peaks, flat baseline with micro-noise for blanks)
   const validPts = pts.filter((pt) => Array.isArray(pt) && !isNaN(pt[0]) && !isNaN(pt[1]));
-  const safePts = validPts;
-  const dstr = safePts
+  const dstr = validPts
     .map((pt, i) => {
       const xVal = X(pt[0]);
       const yVal = Y(pt[1]);
@@ -136,17 +201,7 @@ export const ChromatogramSvg: React.FC<ChromatogramSvgProps> = ({
     })
     .join(" ");
 
-  const hasPeak =
-    !isZeroArea &&
-    injection.rt !== null &&
-    injection.rt !== undefined &&
-    !isNaN(Number(injection.rt)) &&
-    Number(injection.rt) > 0;
-  const apexRt = safeRt;
-  const px = X(apexRt);
-  const apexY = !isNaN(maxPt[1]) ? maxPt[1] : 0;
-  const rawApexY = Y(apexY);
-  const safeApexY = isNaN(rawApexY) ? m.t + ph : rawApexY;
+  const hasPeak = !isZeroArea && activePeaks.length > 0;
 
   // Check for secondary degradation peak from degradantInfo or sample name
   const deg = injection.degradantInfo;
@@ -155,26 +210,13 @@ export const ChromatogramSvg: React.FC<ChromatogramSvgProps> = ({
     /acid|base|alkali|peroxide|oxid|thermal|photo|degrad/i.test(injection.sampleName || "") ||
     (typeof injection.resolution === "string" &&
       injection.resolution !== "--" &&
+      activePeaks.length === 1 &&
       parseFloat(injection.resolution) > 1.0);
-  const degRt = deg ? deg.degradantRt : (isDegradation ? safeRt * 0.65 : null);
+  const firstPeak = activePeaks[0];
+  const firstPeakRenderRt = firstPeak ? ((firstPeak.rt && firstPeak.rt > 0 ? firstPeak.rt : firstPeak.renderRt) ?? 5.0) : null;
+  const degRt = deg ? deg.degradantRt : (isDegradation && firstPeakRenderRt !== null ? firstPeakRenderRt * 0.65 : null);
   const degPx = degRt !== null ? X(degRt) : null;
-  const degHeight = deg ? deg.degradantHeight : (isDegradation ? apexY * 0.25 : null);
-  const degRrtStr = deg ? deg.degradantRrt.toFixed(3) : "0.650";
-
-  // Compound name in uppercase truncated to max 7 characters matching image.png (e.g. "TIBOLON", "ROSUVAS", "CETIRIZ")
-  const compoundShort = React.useMemo(() => {
-    if (injection.compoundName) {
-      const c = injection.compoundName.toUpperCase().trim();
-      return c.length > 7 ? c.substring(0, 7) : c;
-    }
-    if (!compound) return "COMPOUND";
-    const cleaned = compound
-      .replace(/\s*(oral\s+solution|tablets?|capsules?|injection|suspension|syrup|cream|ointment|gel|bp|usp|ep|ip|pm).*$/i, "")
-      .trim();
-    const words = cleaned.split(/\s+/);
-    const w = (words[0] || cleaned).toUpperCase();
-    return w.length > 7 ? w.substring(0, 7) : w;
-  }, [compound, injection.compoundName]);
+  const degHeight = deg ? deg.degradantHeight : (isDegradation && firstPeak ? (firstPeak.height || 0) * 0.25 : null);
 
   return (
     <svg
@@ -187,7 +229,7 @@ export const ChromatogramSvg: React.FC<ChromatogramSvgProps> = ({
       {/* Pure White Background */}
       <rect width={width} height={height} fill="#ffffff" />
 
-      {/* Plot Axes: Enclosed box matching image.png */}
+      {/* Plot Axes: Enclosed box */}
       {boxBorder ? (
         <rect
           x={m.l}
@@ -200,24 +242,8 @@ export const ChromatogramSvg: React.FC<ChromatogramSvgProps> = ({
         />
       ) : (
         <>
-          {/* Left Y-Axis */}
-          <line
-            x1={m.l}
-            y1={m.t}
-            x2={m.l}
-            y2={m.t + ph}
-            stroke="#000000"
-            strokeWidth="0.8"
-          />
-          {/* Bottom X-Axis */}
-          <line
-            x1={m.l}
-            y1={m.t + ph}
-            x2={m.l + pw}
-            y2={m.t + ph}
-            stroke="#000000"
-            strokeWidth="0.8"
-          />
+          <line x1={m.l} y1={m.t} x2={m.l} y2={m.t + ph} stroke="#000000" strokeWidth="0.8" />
+          <line x1={m.l} y1={m.t + ph} x2={m.l + pw} y2={m.t + ph} stroke="#000000" strokeWidth="0.8" />
         </>
       )}
 
@@ -236,7 +262,7 @@ export const ChromatogramSvg: React.FC<ChromatogramSvgProps> = ({
         </text>
       )}
 
-      {/* Y Ticks with Outward Left Ticks and Inward Right Ticks matching image.png */}
+      {/* Y Ticks */}
       {yt.map((v, idx) => {
         const yy = Y(v);
         let tickLabel = "";
@@ -250,100 +276,43 @@ export const ChromatogramSvg: React.FC<ChromatogramSvgProps> = ({
 
         return (
           <g key={`y-tick-${idx}-${v}`}>
-            {/* Left Y Tick (pointing outward to the left towards numbers, matching image.png) */}
-            <line
-              x1={m.l - 4}
-              y1={yy}
-              x2={m.l}
-              y2={yy}
-              stroke="#000000"
-              strokeWidth="0.6"
-            />
-            {/* Right Y Tick when boxBorder is true (pointing inward to the left into the chart, matching image.png) */}
+            <line x1={m.l - 4} y1={yy} x2={m.l} y2={yy} stroke="#000000" strokeWidth="0.6" />
             {boxBorder && (
-              <line
-                x1={m.l + pw - 4}
-                y1={yy}
-                x2={m.l + pw}
-                y2={yy}
-                stroke="#000000"
-                strokeWidth="0.6"
-              />
+              <line x1={m.l + pw - 4} y1={yy} x2={m.l + pw} y2={yy} stroke="#000000" strokeWidth="0.6" />
             )}
-            <text
-              x={m.l - 6}
-              y={yy + 3}
-              fontSize={fs}
-              textAnchor="end"
-              fill="#000000"
-            >
+            <text x={m.l - 6} y={yy + 3} fontSize={fs} textAnchor="end" fill="#000000">
               {tickLabel}
             </text>
           </g>
         );
       })}
 
-      {/* X Ticks with Inward Tick Marks matching image.png */}
+      {/* X Ticks with Inward Tick Marks */}
       {xt.map((v, idx) => {
         const xx = X(v);
         return (
           <g key={`x-tick-${idx}-${v}`}>
-            {/* Bottom X Tick (inward pointing UP into the chart, exactly matching image.png) */}
-            <line
-              x1={xx}
-              y1={m.t + ph}
-              x2={xx}
-              y2={m.t + ph - 3.5}
-              stroke="#000000"
-              strokeWidth="0.6"
-            />
-            {/* Top X Tick when boxBorder is true (inward pointing DOWN into the chart, exactly matching image.png) */}
+            <line x1={xx} y1={m.t + ph} x2={xx} y2={m.t + ph - 3.5} stroke="#000000" strokeWidth="0.6" />
             {boxBorder && (
-              <line
-                x1={xx}
-                y1={m.t}
-                x2={xx}
-                y2={m.t + 3.5}
-                stroke="#000000"
-                strokeWidth="0.6"
-              />
+              <line x1={xx} y1={m.t} x2={xx} y2={m.t + 3.5} stroke="#000000" strokeWidth="0.6" />
             )}
-            <text
-              x={xx}
-              y={m.t + ph + 13}
-              fontSize={fs}
-              textAnchor="middle"
-              fill="#000000"
-            >
+            <text x={xx} y={m.t + ph + 13} fontSize={fs} textAnchor="middle" fill="#000000">
               {v}
             </text>
           </g>
         );
       })}
 
-      {/* X Axis Unit: min */}
-      <text
-        x={m.l + pw}
-        y={m.t + ph + 21}
-        fontSize={fs}
-        textAnchor="end"
-        fill="#000000"
-      >
+      {/* X Axis Unit */}
+      <text x={m.l + pw} y={m.t + ph + 23} fontSize={fs - 0.5} textAnchor="middle" fill="#000000">
         min
       </text>
 
       {/* Clean Smooth Chromatogram Signal Curve */}
       {Boolean(dstr) ? (
-        <path d={dstr} fill="none" stroke="#000000" strokeWidth="0.8" />
+        <path d={dstr} fill="none" stroke="#000000" strokeWidth="0.85" />
       ) : (
-        <line
-          x1={m.l}
-          y1={Y(0.0)}
-          x2={m.l + pw}
-          y2={Y(0.0)}
-          stroke="#000000"
-          strokeWidth="0.8"
-        />
+        <line x1={m.l} y1={Y(0.0)} x2={m.l + pw} y2={Y(0.0)} stroke="#000000" strokeWidth="0.85" />
       )}
 
       {/* Degradant Peak drop line if degradation sample */}
@@ -358,64 +327,102 @@ export const ChromatogramSvg: React.FC<ChromatogramSvgProps> = ({
             strokeWidth="0.5"
             strokeDasharray="1.2 1.8"
           />
-          <line
-            x1={degPx}
-            y1={m.t}
-            x2={degPx}
-            y2={Y(degHeight)}
-            stroke="#000000"
-            strokeWidth="0.5"
-          />
+          <line x1={degPx} y1={m.t} x2={degPx} y2={Y(degHeight)} stroke="#000000" strokeWidth="0.5" />
           <text
-            x={degPx - 2.5}
-            y={Y(degHeight) - 3}
-            fontSize={small ? 6.5 : 7}
+            x={degPx + 5.5}
+            y={Math.max(m.t + 8, Y(degHeight) - 5)}
+            fontSize={small ? 6.4 : 7}
             fontWeight="600"
             fill="#000000"
+            paintOrder="stroke"
+            stroke="#ffffff"
+            strokeWidth={small ? 2.4 : 2.8}
+            strokeLinejoin="round"
             fontFamily="'Arial', 'Helvetica', sans-serif"
-            transform={`rotate(-90 ${degPx - 2.5} ${Y(degHeight) - 3})`}
+            transform={`rotate(-90 ${degPx + 5.5} ${Math.max(m.t + 8, Y(degHeight) - 5)})`}
           >
-            {fmt(degRt, 3)} / DEGRAD
+            {firstPeak?.rt && firstPeak.rt > 0 ? `${fmt(degRt, 3)} / DEGRAD` : "DEGRAD"}
           </text>
         </g>
       )}
 
-      {/* Peak Apex Marker & Vertical Tag matching image.png */}
-      {hasPeak && px > m.l && px < m.l + pw && (
-        <g>
-          {/* Main Peak Dotted drop line from apex down to baseline */}
-          <line
-            x1={px}
-            y1={safeApexY}
-            x2={px}
-            y2={Y(0.0)}
-            stroke="#000000"
-            strokeWidth="0.55"
-            strokeDasharray="1.2 1.8"
-          />
-          {/* Solid line from apex UP to top border, matching image.png */}
-          <line
-            x1={px}
-            y1={m.t}
-            x2={px}
-            y2={safeApexY}
-            stroke="#000000"
-            strokeWidth="0.55"
-          />
-          {/* Rotated Vertical Text Label: e.g. "6.500 / TIBOLON" matching image.png */}
-          <text
-            x={px - 2.5}
-            y={safeApexY - 3}
-            fontSize={fs}
-            fontWeight="600"
-            fill="#000000"
-            fontFamily="'Arial', 'Helvetica', sans-serif"
-            transform={`rotate(-90 ${px - 2.5} ${safeApexY - 3})`}
-          >
-            {fmt(safeRt, 3)} / {compoundShort}
-          </text>
-        </g>
-      )}
+      {/* Render Apex Marker & Vertical Tag for EVERY Peak (1, 2, 3, or more) */}
+      {hasPeak &&
+        activePeaks.map((pk, pkIdx) => {
+          const pkRtPos =
+            pk.renderRt && pk.renderRt > 0.5
+              ? pk.renderRt
+              : pk.rt && pk.rt > 0.5
+              ? pk.rt
+              : 5.0 + pkIdx * 2.0;
+          const pkPx = X(pkRtPos);
+          if (pkPx <= m.l || pkPx >= m.l + pw) return null;
+
+          const pH = getPeakRenderHeight(pk, injection);
+          const rawPkApexY = Y(pH);
+          const safePkApexY = isNaN(rawPkApexY) ? m.t + ph : rawPkApexY;
+
+          const peakLabel = formatPeakLabel(
+            pk.shortName || pk.compoundName || injection.compoundName,
+            compound
+          );
+          const resolvedRt = pkRtPos;
+          const tagText = `${fmt(resolvedRt, 3)} / ${peakLabel}`;
+          const tagFs = tagText.length > 20 ? (small ? 5.9 : 6.7) : tagText.length > 14 ? (small ? 6.5 : 7.3) : fs;
+
+          // Check headroom above apex so tall or long-named peaks never clip above m.t or overlap drop lines
+          const headroom = safePkApexY - m.t;
+          const approxLabelPx = tagText.length * (tagFs * 0.54);
+          const fitsAbove = headroom >= approxLabelPx + 8;
+
+          const nearRightEdge = pkPx + 14 > m.l + pw;
+          const labelX = nearRightEdge ? pkPx - 4.5 : pkPx + 6.0;
+          const labelY = fitsAbove
+            ? Math.max(m.t + approxLabelPx + 3, safePkApexY - 5)
+            : m.t + 4;
+          const textAnchor = fitsAbove ? "start" : "end";
+
+          return (
+            <g key={`pk-${pkIdx}-${pkRtPos}-${peakLabel}`}>
+              {/* Dotted drop line from apex down to baseline */}
+              <line
+                x1={pkPx}
+                y1={safePkApexY}
+                x2={pkPx}
+                y2={Y(0.0)}
+                stroke="#000000"
+                strokeWidth="0.55"
+                strokeDasharray="1.2 1.8"
+              />
+              {/* Solid line from top border down to apex */}
+              <line
+                x1={pkPx}
+                y1={m.t}
+                x2={pkPx}
+                y2={safePkApexY}
+                stroke="#000000"
+                strokeWidth="0.55"
+              />
+              {/* Rotated Vertical Peak Tag with clean offset & white stroke halo */}
+              <text
+                x={labelX}
+                y={labelY}
+                fontSize={tagFs}
+                fontWeight="600"
+                fill="#000000"
+                textAnchor={textAnchor}
+                paintOrder="stroke"
+                stroke="#ffffff"
+                strokeWidth={small ? 2.4 : 3.0}
+                strokeLinejoin="round"
+                fontFamily="'Arial', 'Helvetica', sans-serif"
+                transform={`rotate(-90 ${labelX} ${labelY})`}
+              >
+                {tagText}
+              </text>
+            </g>
+          );
+        })}
     </svg>
   );
 };

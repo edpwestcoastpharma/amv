@@ -378,6 +378,17 @@ export const AllValidationGraphsView: React.FC<AllValidationGraphsViewProps> = (
                   });
 
               return matchedGroups.map((grp) => {
+                if (grp.isCalculationOnly) {
+                  return (
+                    <div key={grp.id} className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs flex items-center justify-between">
+                      <div>
+                        <span className="font-bold text-sm text-slate-800">{grp.name}</span>
+                        <p className="text-xs text-slate-500 mt-0.5">Calculation-only section (Slope / SD method) — refer to the numerical table in the report.</p>
+                      </div>
+                      <span className="text-xs text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded font-mono border border-slate-200">No Chromatogram</span>
+                    </div>
+                  );
+                }
                 const chunks: any[][] = [];
                 for (let i = 0; i < grp.injections.length; i += 6) {
                   chunks.push(grp.injections.slice(i, i + 6));
@@ -457,7 +468,19 @@ export const AllValidationGraphsView: React.FC<AllValidationGraphsViewProps> = (
               const totalInjs = matchedGroups.reduce((acc, g) => acc + g.injections.length, 0);
               let globalPageNum = 1;
 
-              return matchedGroups.map((grp) => (
+              return matchedGroups.map((grp) => {
+                if (grp.isCalculationOnly) {
+                  return (
+                    <div key={grp.id} className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs flex items-center justify-between">
+                      <div>
+                        <span className="font-bold text-sm text-slate-800">{grp.name}</span>
+                        <p className="text-xs text-slate-500 mt-0.5">Calculation-only section (Slope / SD method) — no individual chromatogram page.</p>
+                      </div>
+                      <span className="text-xs text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded font-mono border border-slate-200">No Chromatogram</span>
+                    </div>
+                  );
+                }
+                return (
                 <div key={grp.id} className="space-y-6">
                   <div className="no-print bg-white p-3 rounded-lg border border-slate-200 shadow-xs flex items-center justify-between">
                     <span className="font-bold text-sm text-slate-800">
@@ -485,7 +508,8 @@ export const AllValidationGraphsView: React.FC<AllValidationGraphsViewProps> = (
                     );
                   })}
                 </div>
-              ));
+                );
+              });
             })()}
           </div>
         </div>
@@ -656,6 +680,22 @@ export const AllValidationGraphsView: React.FC<AllValidationGraphsViewProps> = (
               {(() => {
                 const stdRt = amvSource?.retentionTime || amvSource?.method?.standardRt || sysSuitGroup?.injections[0]?.rt || 4.810;
                 const maxRunTime = amvSource?.method?.runTimeMin || 30.0;
+                const rawAnalytes = amvSource?.analytes && amvSource.analytes.length >= 2 ? amvSource.analytes : null;
+                const activeAnalytes = rawAnalytes
+                  ? rawAnalytes.map((a: any, idx: number) => {
+                      const area = a.sst?.[0]?.area || a.linearity?.find((l: any) => l.levelPct === 100)?.meanArea || 500000;
+                      const plates = a.sst?.[0]?.plates || 5500;
+                      const rtVal = a.rtMin || stdRt + idx * 2;
+                      const hEst = area / Math.max(1, rtVal * Math.sqrt(5.54 / plates));
+                      return {
+                        name: a.shortName || a.name,
+                        rt: rtVal,
+                        hEst,
+                      };
+                    })
+                  : [{ name: "Main Analyte", rt: stdRt, hEst: 1 }];
+                const maxHEst = Math.max(...activeAnalytes.map((a: any) => a.hEst), 1);
+
                 const degList = amvSource?.degradation && amvSource.degradation.length > 0
                   ? amvSource.degradation
                   : [
@@ -670,8 +710,21 @@ export const AllValidationGraphsView: React.FC<AllValidationGraphsViewProps> = (
                   return 40 + (clamped / maxRunTime) * 660;
                 };
 
+                const sortedAnalytes = [...activeAnalytes].sort((a: any, b: any) => a.rt - b.rt);
                 const stdX = timeToX(stdRt);
                 const colors = ["#f43f5e", "#06b6d4", "#c084fc", "#fde047", "#fb923c", "#38bdf8"];
+
+                // Build multi-peak SVG path at a given baseline Y and amplitude scale
+                const buildStandardTracePath = (baseY: number, scale: number) => {
+                  let d = `M 40 ${baseY}`;
+                  sortedAnalytes.forEach((a: any) => {
+                    const ax = timeToX(a.rt);
+                    const apexY = baseY - (a.hEst / maxHEst) * 125 * scale;
+                    d += ` L ${Math.max(40, ax - 18)} ${baseY} Q ${ax} ${apexY} ${Math.min(720, ax + 18)} ${baseY}`;
+                  });
+                  d += ` L 720 ${baseY}`;
+                  return d;
+                };
 
                 return (
                   <div className="border border-slate-200 rounded-lg p-4 bg-slate-950 text-white shadow-inner">
@@ -687,7 +740,8 @@ export const AllValidationGraphsView: React.FC<AllValidationGraphsViewProps> = (
                         </span>
                         <span className="flex items-center gap-1.5 text-emerald-400">
                           <span className="w-3 h-1 bg-emerald-400 inline-block rounded" />
-                          Standard 100% (RT: {fmt(stdRt, 3)} min)
+                          Standard 100% (
+                          {sortedAnalytes.map((a: any) => `${a.name}: ${fmt(a.rt, 2)}m`).join(", ")})
                         </span>
                         {degList.map((d: any, idx: number) => {
                           const c = colors[idx % colors.length];
@@ -718,9 +772,9 @@ export const AllValidationGraphsView: React.FC<AllValidationGraphsViewProps> = (
                         {/* Baseline */}
                         <line x1="40" y1="155" x2="720" y2="155" stroke="#64748b" strokeWidth="1.5" />
 
-                        {/* Trace: Standard 100% Target Peak */}
+                        {/* Trace: Standard 100% Target Peaks */}
                         <path
-                          d={`M 40 155 L ${Math.max(40, stdX - 25)} 155 Q ${stdX} 25 ${Math.min(720, stdX + 25)} 155 L 720 155`}
+                          d={buildStandardTracePath(155, 1.0)}
                           fill="none"
                           stroke="#10b981"
                           strokeWidth="2.5"
@@ -733,14 +787,27 @@ export const AllValidationGraphsView: React.FC<AllValidationGraphsViewProps> = (
                           const dRt = stdRt * rrt;
                           const degX = timeToX(dRt);
                           const remPct = d.remainingPct || 85;
-                          const mainH = 155 - (remPct / 100) * 125;
-                          const degH = 155 - ((100 - remPct) / 100) * 90;
+                          const degH = 152 - idx * 2 - ((100 - remPct) / 100) * 90;
                           const baselineOffset = 152 - idx * 2;
+
+                          const events = [
+                            { x: degX, y: degH },
+                            ...sortedAnalytes.map((a: any) => ({
+                              x: timeToX(a.rt),
+                              y: baselineOffset - (a.hEst / maxHEst) * 125 * (remPct / 100),
+                            })),
+                          ].sort((a, b) => a.x - b.x);
+
+                          let pathD = `M 40 ${baselineOffset}`;
+                          events.forEach((ev) => {
+                            pathD += ` L ${Math.max(40, ev.x - 16)} ${baselineOffset} Q ${ev.x} ${ev.y} ${Math.min(720, ev.x + 16)} ${baselineOffset}`;
+                          });
+                          pathD += ` L 720 ${baselineOffset}`;
 
                           return (
                             <path
                               key={idx}
-                              d={`M 40 ${baselineOffset} L ${Math.max(40, degX - 18)} ${baselineOffset} Q ${degX} ${degH} ${Math.min(720, degX + 18)} ${baselineOffset} L ${Math.max(40, stdX - 22)} ${baselineOffset} Q ${stdX} ${mainH} ${Math.min(720, stdX + 22)} ${baselineOffset} L 720 ${baselineOffset}`}
+                              d={pathD}
                               fill="none"
                               stroke={c}
                               strokeWidth="1.5"
@@ -748,11 +815,27 @@ export const AllValidationGraphsView: React.FC<AllValidationGraphsViewProps> = (
                           );
                         })}
 
-                        {/* Analyte Apex Label & Drop Line */}
-                        <line x1={stdX} y1="25" x2={stdX} y2="155" stroke="#10b981" strokeDasharray="2,2" strokeWidth="1" />
-                        <text x={stdX} y="16" fill="#10b981" fontSize="11" fontFamily="sans-serif" textAnchor="middle" fontWeight="bold">
-                          Main Analyte ({fmt(stdRt, 3)} min / RRT 1.000)
-                        </text>
+                        {/* Analyte Apex Labels & Drop Lines */}
+                        {sortedAnalytes.map((a: any, aIdx: number) => {
+                          const ax = timeToX(a.rt);
+                          const apexY = 155 - (a.hEst / maxHEst) * 125;
+                          return (
+                            <g key={aIdx}>
+                              <line x1={ax} y1={apexY} x2={ax} y2="155" stroke="#10b981" strokeDasharray="2,2" strokeWidth="1" />
+                              <text
+                                x={ax}
+                                y={Math.max(14, apexY - 6)}
+                                fill="#10b981"
+                                fontSize="10"
+                                fontFamily="sans-serif"
+                                textAnchor="middle"
+                                fontWeight="bold"
+                              >
+                                {a.name} ({fmt(a.rt, 2)}m)
+                              </text>
+                            </g>
+                          );
+                        })}
 
                         {/* First degradation drop line */}
                         {degList.length > 0 && (() => {
@@ -771,12 +854,11 @@ export const AllValidationGraphsView: React.FC<AllValidationGraphsViewProps> = (
 
                         {/* X-Axis ticks */}
                         <text x="40" y="175" fill="#94a3b8" fontSize="10" fontFamily="monospace">0.0 min</text>
-                        <text x={stdX} y="175" fill="#10b981" fontSize="10" fontFamily="monospace" fontWeight="bold">
-                          {fmt(stdRt, 2)} min
-                        </text>
-                        <text x="380" y="175" fill="#94a3b8" fontSize="10" fontFamily="monospace">
-                          {(maxRunTime * 0.5).toFixed(1)} min
-                        </text>
+                        {sortedAnalytes.map((a: any, aIdx: number) => (
+                          <text key={aIdx} x={timeToX(a.rt)} y="175" fill="#10b981" fontSize="10" fontFamily="monospace" fontWeight="bold" textAnchor="middle">
+                            {fmt(a.rt, 2)}m
+                          </text>
+                        ))}
                         <text x="700" y="175" fill="#94a3b8" fontSize="10" fontFamily="monospace">
                           {maxRunTime.toFixed(1)} min
                         </text>
@@ -2758,7 +2840,7 @@ export const AllValidationGraphsView: React.FC<AllValidationGraphsViewProps> = (
                         {units.map((u: any) => (
                           <div key={u.idx} className="flex flex-col items-center gap-1">
                             <div className="w-2.5 h-2.5 rounded-full bg-teal-600 border border-white shadow-xs" />
-                            <span className="text-[8px] font-mono font-bold text-slate-700">{u.rt.toFixed(2)}</span>
+                            <span className="text-[8px] font-mono font-bold text-slate-700">{u.rt ? u.rt.toFixed(2) : "--"}</span>
                             <span className="text-[7.5px] font-mono text-slate-400">T{u.idx}</span>
                           </div>
                         ))}
@@ -2766,7 +2848,7 @@ export const AllValidationGraphsView: React.FC<AllValidationGraphsViewProps> = (
                     </div>
 
                     <div className="flex justify-between text-[10px] font-mono text-slate-500 mt-2">
-                      <span>Mean tR: {rtSt.avg.toFixed(3)} min</span>
+                      <span>Mean tR: {rtSt.avg ? rtSt.avg.toFixed(3) : "--"} min</span>
                       <span>Max Dev: &lt; 0.02 min</span>
                     </div>
                   </div>
@@ -2795,7 +2877,7 @@ export const AllValidationGraphsView: React.FC<AllValidationGraphsViewProps> = (
                           <tr key={u.idx} className="hover:bg-slate-50">
                             <td className="px-3 py-1.5 font-bold text-slate-700">Tablet #{u.idx}</td>
                             <td className="px-3 py-1.5 font-semibold text-slate-800">{u.name}</td>
-                            <td className="px-3 py-1.5 text-right text-slate-700">{u.rt.toFixed(3)}</td>
+                            <td className="px-3 py-1.5 text-right text-slate-700">{u.rt ? u.rt.toFixed(3) : "--"}</td>
                             <td className="px-3 py-1.5 text-right font-bold text-blue-700">{u.area.toLocaleString()}</td>
                             <td className="px-3 py-1.5 text-right text-slate-600">{fmt(u.height, 0)}</td>
                             <td className="px-3 py-1.5 text-right text-slate-600">{fmt(u.tailing, 2)}</td>
